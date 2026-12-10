@@ -332,4 +332,16 @@ CFB = {
                       "picks lean on game logs and book odds. Bowl players can opt out late: check news before playing.",
 }
 
-SPORTS = {"nba": NBA, "nfl": NFL, "nhl": NHL, "cbb": CBB, "mlb": MLB, "epl": EPL, "cfb": CFB}
+# ---------------------------------------------------------------- NBA first quarter (stats from play-by-play)
+NBA1Q = {
+    **NBA,
+    "key": "nba1q", "label": "NBA 1Q", "pp_league": "NBA1Q", "schedule": "none", "has_minutes": False,
+    "markets": {}, "no_odds": True, "q1": True, "pp_period": "1Q", "games_from": "nba", "dvp_positions": [], "box": None,
+    "box_stats": None, "key_teammate": lambda v: False, "played": lambda v: True,
+    "stats": [("PTS", "Points"), ("REB", "Rebounds"), ("AST", "Assists"), ("3PM", "3-PT Made"), ("PRA", "Pts+Rebs+Asts")],
+    "log_cols": ["PTS", "REB", "AST", "3PM"],
+    "offseason_note": "First-quarter stats come from ESPN play-by-play. Sportsbooks in our feed don't post quarter "
+                      "props, so these picks rest on first-quarter game logs and a projection, with no book odds.",
+}
+
+SPORTS = {"nba": NBA, "nfl": NFL, "nhl": NHL, "cbb": CBB, "mlb": MLB, "epl": EPL, "cfb": CFB, "nba1q": NBA1Q}

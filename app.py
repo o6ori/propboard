@@ -224,6 +224,9 @@ def parse_gamelog(d: dict, calc) -> list[dict]:
 async def get_logs(client: httpx.AsyncClient, sem: asyncio.Semaphore, sport: str, athlete_id: str,
                    min_ts: float = 0) -> list[dict]:
     cfg, path = SPORTS[sport], sdir(sport, "logs") / f"{athlete_id}.json"
+    if cfg.get("q1"):
+        await ensure_q1(client)
+        return q1_logs(str(athlete_id))
     if fresh(path, LOG_TTL) and path.stat().st_mtime >= min_ts:
         return read_json(path, [])
     async with sem:
@@ -393,6 +396,90 @@ def ensure_season(sport: str) -> None:
     _season_tasks[sport] = asyncio.create_task(build_season(sport))
 
 
+
+# ---------------------------------------------------------------- NBA first-quarter stats from play-by-play
+Q1_DIR = DATA / "nba1q" / "q1"
+_q1_state = {"checked": 0.0, "index": None, "n": -1}
+
+
+def _parse_q1(js: dict, box: dict) -> dict:
+    comp = (js.get("header") or {}).get("competitions", [{}])[0]
+    abbr = {c["team"]["id"]: c["team"]["abbreviation"] for c in comp.get("competitors", [])}
+    home = next((c["team"]["abbreviation"] for c in comp.get("competitors", []) if c.get("homeAway") == "home"), None)
+    players = {}
+    for team, rows in box.items():
+        for r in rows:
+            if not r.get("dnp"):
+                players[str(r["id"])] = {"team": team, "PTS": 0, "REB": 0, "AST": 0, "3PM": 0}
+    for pl in js.get("plays", []):
+        if (pl.get("period") or {}).get("number") != 1:
+            continue
+        ids = [str(x["athlete"]["id"]) for x in pl.get("participants", []) if x.get("athlete")]
+        if not ids:
+            continue
+        typ, txt = (pl.get("type") or {}).get("text", "").lower(), pl.get("text", "").lower()
+        if pl.get("scoringPlay") and pl.get("scoreValue"):
+            if ids[0] in players:
+                players[ids[0]]["PTS"] += pl["scoreValue"]
+                players[ids[0]]["3PM"] += 1 if pl["scoreValue"] == 3 else 0
+            if "assist" in txt and len(ids) > 1 and ids[1] in players:
+                players[ids[1]]["AST"] += 1
+        elif "rebound" in typ and ids[0] in players:
+            players[ids[0]]["REB"] += 1
+    for v in players.values():
+        v["PRA"] = v["PTS"] + v["REB"] + v["AST"]
+    return {"date": (comp.get("date") or "")[:10], "home": home, "teams": sorted(set(abbr.values())), "players": players}
+
+
+async def ensure_q1(client: httpx.AsyncClient | None = None) -> None:
+    """First-quarter lines for every finished NBA game we have a box score for (checked every 20 minutes)."""
+    if time.time() - _q1_state["checked"] < 1200:
+        return
+    _q1_state["checked"] = time.time()
+    ensure_season("nba")
+    Q1_DIR.mkdir(parents=True, exist_ok=True)
+    have = {f.stem for f in Q1_DIR.glob("*.json")}
+    todo = [f for f in sdir("nba", "box").glob("*.json") if f.stem not in have]
+    if not todo:
+        return
+    own = client is None
+    client = client or httpx.AsyncClient(timeout=20, headers=UA)
+    sem = asyncio.Semaphore(8)
+
+    async def one(f):
+        async with sem:
+            try:
+                r = await client.get(ESPN_SITE.format(path="basketball/nba") + "/summary", params={"event": f.stem})
+                r.raise_for_status()
+                js = r.json()
+            except (httpx.HTTPError, ValueError):
+                return
+        if js.get("plays"):
+            write_json(Q1_DIR / f"{f.stem}.json", _parse_q1(js, read_json(f, {}) or {}))
+    try:
+        await asyncio.gather(*(one(f) for f in todo))
+    finally:
+        if own:
+            await client.aclose()
+
+
+def q1_logs(athlete_id: str) -> list[dict]:
+    files = sorted(Q1_DIR.glob("*.json")) if Q1_DIR.exists() else []
+    if _q1_state["n"] != len(files):
+        idx: dict[str, list] = {}
+        for f in files:
+            g = read_json(f, {}) or {}
+            for aid, v in (g.get("players") or {}).items():
+                opp = next((t for t in g.get("teams", []) if t != v["team"]), "")
+                idx.setdefault(aid, []).append({
+                    "eid": f.stem, "date": g.get("date", ""), "opp": opp, "home": g.get("home") == v["team"],
+                    "result": "", "post": False, "v": {k: v[k] for k in ("PTS", "REB", "AST", "3PM", "PRA")}})
+        for games in idx.values():
+            games.sort(key=lambda x: x["date"], reverse=True)
+        _q1_state.update(index=idx, n=len(files))
+    return list((_q1_state["index"] or {}).get(athlete_id, []))
+
+
 # ---------------------------------------------------------------- paid line sources
 async def fetch_props(sport: str) -> dict:
     cfg = sport_cfg(sport)
@@ -404,6 +491,9 @@ async def fetch_props(sport: str) -> dict:
         wait = int(MIN_REFRESH_SECONDS - (time.time() - meta["fetched_ts"]))
         raise HTTPException(429, f"{cfg['label']} lines were refreshed under 10 minutes ago. "
                                  f"Try again in {wait // 60 + 1} min.")
+    if cfg.get("no_odds"):
+        raise HTTPException(409, f"Sportsbooks don't post {cfg['label']} props in our feed, so no credits were spent. "
+                                 "Use the PrizePicks refresh.")
     base = f"https://parlay-api.com/v1/sports/{cfg['parlay']}"
     async with httpx.AsyncClient(timeout=60) as client:
         cov = await client.get(f"{base}/props/coverage", headers={"X-API-Key": PARLAY_KEY})  # free
@@ -492,7 +582,7 @@ def merge_pp(sport: str, props: dict) -> None:
     index = {(norm_name(p["player"]), p["stat"], p["start"][:10]): p for p in props.values()}
     for x in read_json(sdir(sport) / "pp_raw.json", []):
         stat = cfg["pp_stats"].get(norm_label(x.get("stat")))
-        if not stat or x.get("period", "Full game") != "Full game" or x.get("status", "active") != "active":
+        if not stat or x.get("period", "Full game") != cfg.get("pp_period", "Full game") or x.get("status", "active") != "active":
             continue
         key = (norm_name(x["player"]), stat, x["starts_at"][:10])
         p = index.get(key)
@@ -1018,7 +1108,7 @@ async def build_board(sport: str) -> dict:
 # ---------------------------------------------------------------- game environment (spreads / totals)
 ENV_RULES = {"nba": {"total": 6, "blowout": 10}, "nfl": {"total": 4, "blowout": 9.5}, "mlb": {"total": 1, "blowout": 99},
              "nhl": {"total": .75, "blowout": 99}, "cbb": {"total": 8, "blowout": 15}, "cfb": {"total": 6, "blowout": 17},
-             "epl": {"total": .5, "blowout": 99}}
+             "epl": {"total": .5, "blowout": 99}, "nba1q": {"total": 6, "blowout": 99}}
 
 
 def parse_ts(s: str) -> datetime:
@@ -1029,7 +1119,7 @@ def game_env(sport: str) -> tuple[dict, float | None]:
     """Median spread and total per team per game, from the last odds pull."""
     by_team: dict[str, list] = {}
     totals = []
-    for g in read_json(sdir(sport) / "games_raw.json", []) or []:
+    for g in read_json(sdir(SPORTS[sport].get("games_from", sport)) / "games_raw.json", []) or []:
         tot, spr = [], []
         for b in g.get("bookmakers", []):
             for m in b.get("markets", []):
@@ -1204,6 +1294,14 @@ def record_picks(sport: str, rows: list[dict]) -> None:
                 new = {"line": r["line"], "pp": r["pp"] is not None, "fair": fair, "pick": r["pick"], "out": r["out"]}
                 if any(rec.get(k) != v for k, v in new.items()):
                     rec.update(new, updated=now_iso())
+                    changed = True
+                pk = r["pick"] or {}
+                snap = {"t": now_iso(), "line": r["line"], "cons": r["cons_line"], "fair": fair,
+                        "side": pk.get("side"), "p": pk.get("p")}
+                last = (rec.get("snaps") or [{}])[-1]
+                if any(last.get(k) != snap[k] for k in ("line", "cons", "fair", "side")):
+                    rec.setdefault("snaps", []).append(snap)
+                    del rec["snaps"][:-30]
                     changed = True
             dl = (r["line"] or 0) - (rec["open_line"] or 0)
             df = (fair - rec["open_fair"]) if fair is not None and rec.get("open_fair") is not None else 0
@@ -1668,7 +1766,7 @@ def telegram_send(text: str) -> bool:
 
 
 # ---------------------------------------------------------------- injury-news alerts
-MAIN_STAT = {"nba": "PTS", "cbb": "PTS", "nfl": "RR_YDS", "nhl": "PTS", "mlb": "H", "epl": "SOT", "cfb": "RR_YDS"}
+MAIN_STAT = {"nba": "PTS", "cbb": "PTS", "nfl": "RR_YDS", "nhl": "PTS", "mlb": "H", "epl": "SOT", "cfb": "RR_YDS", "nba1q": "PTS"}
 
 
 def board_players(sport: str) -> set[str]:
@@ -2281,6 +2379,57 @@ def nhl_goalies(roster: dict) -> dict:
     return out
 
 
+
+# ---------------------------------------------------------------- when to play: how lines and results change with timing
+TIMING_BUCKETS = [(24, 1e9, "24h+ before"), (12, 24, "12–24h before"), (6, 12, "6–12h before"),
+                  (2, 6, "2–6h before"), (0, 2, "Under 2h before")]
+
+
+def timing(sport: str, days: int = 90) -> dict:
+    """For graded picks with line snapshots: how the pick did at the line available at each point before the game,
+    and whether PrizePicks lines tended to move against the side we liked after we first saw them."""
+    cutoff = (date.today() - timedelta(days=days)).isoformat()
+    by_bucket = {lbl: [] for _, _, lbl in TIMING_BUCKETS}
+    moves = {"n": 0, "against": 0, "toward_books": 0, "with_books": 0}
+    for f in sorted(sdir(sport, "picks").glob("*.json")):
+        if f.stem < cutoff:
+            continue
+        for rec in (read_json(f, {}) or {}).values():
+            snaps, actual = rec.get("snaps") or [], rec.get("actual")
+            if actual is None or not snaps:
+                continue
+            start = parse_ts(rec["start"])
+            for sn in snaps:
+                if not sn.get("side") or sn["line"] is None or actual == sn["line"]:
+                    continue
+                hb = (start - parse_ts(sn["t"])).total_seconds() / 3600
+                lbl = next((l for lo, hi, l in TIMING_BUCKETS if lo <= hb < hi), None)
+                if lbl:
+                    by_bucket[lbl].append(((actual > sn["line"]) == (sn["side"] == "O"), sn.get("p") or 50))
+            a, b = snaps[0], snaps[-1]
+            if a.get("side") and a["line"] is not None and b["line"] is not None and a["line"] != b["line"]:
+                moves["n"] += 1
+                up = b["line"] > a["line"]
+                moves["against"] += (a["side"] == "O") == up
+                if a.get("cons") is not None:
+                    moves["with_books"] += 1
+                    moves["toward_books"] += abs(b["line"] - (b.get("cons") or a["cons"])) < abs(a["line"] - a["cons"])
+    buckets = [{"label": lbl, "n": len(v), "pct": round(100 * sum(w for w, _ in v) / len(v), 1) if v else None,
+                "pred": round(mean(p for _, p in v), 1) if v else None} for lbl, v in by_bucket.items()]
+    advice = "Not enough data yet: this needs a few weeks of graded picks seen at more than one time."
+    if moves["n"] >= 30:
+        share = moves["against"] / moves["n"]
+        if share >= .57:
+            advice = f"Lines moved against the side we liked {100 * share:.0f}% of the time after we first saw them: play early."
+        elif share <= .43:
+            advice = f"Lines moved our way {100 * (1 - share):.0f}% of the time: waiting has paid off, play closer to start."
+        else:
+            advice = f"No clear pattern ({100 * share:.0f}% of moves went against us): timing doesn't seem to matter much."
+    return {"buckets": buckets, "moves": {**moves, "against_pct": round(100 * moves["against"] / moves["n"], 1) if moves["n"] else None,
+                                          "toward_books_pct": round(100 * moves["toward_books"] / moves["with_books"], 1)
+                                          if moves["with_books"] else None}, "advice": advice}
+
+
 # ---------------------------------------------------------------- calibration: make the percentages mean what they say
 CALIB_BINS = [.5 + .025 * i for i in range(21)]  # bin edges .50 ... 1.00
 
@@ -2368,7 +2517,7 @@ def calibrate(sport: str) -> dict:
 
 # ---------------------------------------------------------------- replay test (free, from cached game logs)
 REPLAY_STATS = {"nba": ["PTS", "REB", "AST", "PRA"], "cbb": ["PTS", "REB", "AST"], "nhl": ["SOG", "PTS", "HIT"],
-                "nfl": ["REC", "REC_YDS", "RUSH_YDS", "PASS_YDS"], "mlb": ["H", "TB", "K"], "epl": ["SHOT", "SOT"], "cfb": ["REC_YDS", "RUSH_YDS", "PASS_YDS"]}
+                "nfl": ["REC", "REC_YDS", "RUSH_YDS", "PASS_YDS"], "mlb": ["H", "TB", "K"], "epl": ["SHOT", "SOT"], "cfb": ["REC_YDS", "RUSH_YDS", "PASS_YDS"], "nba1q": ["PTS", "REB", "AST", "PRA"]}
 
 
 def replay(sport: str) -> dict:
@@ -2396,9 +2545,14 @@ def replay_preds(sport: str) -> list[tuple]:
     W = load_weights(sport)
     cfg = SPORTS[sport]
     preds = []
-    for f in sorted(sdir(sport, "logs").glob("*.json"))[:800]:
-        games = [g for g in (read_json(f, []) or []) if not g.get("post") and cfg["played"](g["v"])]
-        merge_box_stats(sport, f.stem, games)
+    if cfg.get("q1"):
+        q1_logs("")  # build the index
+        sources = [(aid, list(g)) for aid, g in list((_q1_state["index"] or {}).items())[:800]]
+    else:
+        sources = [(f.stem, read_json(f, []) or []) for f in sorted(sdir(sport, "logs").glob("*.json"))[:800]]
+    for pid, raw_games in sources:
+        games = [g for g in raw_games if not g.get("post") and cfg["played"](g["v"])]
+        merge_box_stats(sport, pid, games)
         games = list(reversed(games))  # oldest first
         for stat in REPLAY_STATS.get(sport, []):
             vals = [g["v"].get(stat) for g in games]
@@ -2452,6 +2606,7 @@ DEFAULT_SETTINGS = {
         "cbb": {"odds": False, "pp": False, "times": ["11:00"], "days": [0, 1, 2, 3, 4, 5, 6]},
         "epl": {"odds": False, "pp": False, "times": ["08:00"], "days": [5, 6]},
         "cfb": {"odds": False, "pp": False, "times": ["10:00"], "days": [5]},
+        "nba1q": {"odds": False, "pp": False, "times": ["11:00"], "days": [0, 1, 2, 3, 4, 5, 6]},
     },
     "reserve_parlay": 200, "reserve_pp": 20, "alerts": True, "alert_min": 64,
     "injury_alerts": True, "digest": True, "digest_time": "10:00", "live_updates": True,
@@ -2792,6 +2947,12 @@ async def ui_set(request: Request):
     cur["updated"] = now_iso()
     write_json(UI_PATH, cur)
     return cur
+
+
+@app.get("/api/{sport}/timing")
+async def timing_api(sport: str, days: int = 90):
+    sport_cfg(sport)
+    return await asyncio.to_thread(timing, sport, max(7, min(days, 365)))
 
 
 @app.get("/api/{sport}/replay")

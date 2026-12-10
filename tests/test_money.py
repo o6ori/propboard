@@ -159,6 +159,40 @@ class Calibration(unittest.TestCase):
         self.assertLessEqual(app.calib_p({"x": curve}, "x", .6), .62 + 1e-9)
 
 
+class FirstQuarter(unittest.TestCase):
+    def test_parse_q1(self):
+        js = {"header": {"competitions": [{"date": "2026-12-01T00:30Z", "competitors": [
+                  {"homeAway": "home", "team": {"id": "1", "abbreviation": "GS"}},
+                  {"homeAway": "away", "team": {"id": "2", "abbreviation": "NO"}}]}]},
+              "plays": [
+                  {"period": {"number": 1}, "scoringPlay": True, "scoreValue": 3, "text": "A makes three (B assists)",
+                   "type": {"text": "Jump Shot"}, "participants": [{"athlete": {"id": "a"}}, {"athlete": {"id": "b"}}]},
+                  {"period": {"number": 1}, "scoringPlay": False, "scoreValue": 0, "text": "B defensive rebound",
+                   "type": {"text": "Defensive Rebound"}, "participants": [{"athlete": {"id": "b"}}]},
+                  {"period": {"number": 2}, "scoringPlay": True, "scoreValue": 2, "text": "A makes layup",
+                   "type": {"text": "Layup"}, "participants": [{"athlete": {"id": "a"}}]}]}
+        box = {"GS": [{"id": "a", "dnp": False}, {"id": "b", "dnp": False}, {"id": "c", "dnp": True}]}
+        g = app._parse_q1(js, box)
+        self.assertEqual(g["players"]["a"], {"team": "GS", "PTS": 3, "REB": 0, "AST": 0, "3PM": 1, "PRA": 3})
+        self.assertEqual(g["players"]["b"]["PRA"], 2)  # 1 assist + 1 rebound
+        self.assertNotIn("c", g["players"])  # did not play
+        self.assertEqual((g["home"], g["teams"]), ("GS", ["GS", "NO"]))
+
+
+class Timing(TempData):
+    def test_moves_against_our_side(self):
+        recs = {f"p{i}": {"start": "2026-12-05T00:00:00Z", "actual": 12 if i % 2 else 9,
+                          "snaps": [{"t": "2026-12-04T08:00:00Z", "line": 10.5, "cons": 11.5, "side": "O", "p": 60},
+                                    {"t": "2026-12-04T22:00:00Z", "line": 11.5, "cons": 11.5, "side": "O", "p": 55}]}
+                for i in range(40)}
+        (app.sdir("nba", "picks") / "2026-12-05.json").write_text(json.dumps(recs))
+        t = app.timing("nba", 3650)
+        self.assertEqual(t["moves"]["against_pct"], 100.0)
+        self.assertIn("play early", t["advice"])
+        b = {x["label"]: x for x in t["buckets"]}
+        self.assertEqual((b["12–24h before"]["n"], b["12–24h before"]["pct"]), (40, 50.0))
+
+
 class SharpBooks(unittest.TestCase):
     def test_sharp_book_counts_more(self):
         books = [{"book": "novig", "over": -150, "under": 130}, {"book": "bovada", "over": 110, "under": -130}]
