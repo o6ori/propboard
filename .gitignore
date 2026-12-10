@@ -1,0 +1,13 @@
+# secrets: never commit
+.env
+phone-link.txt
+
+# pick history, caches, bankroll, logs (backed up nightly to iCloud instead)
+data/
+
+# environment and build junk
+.venv/
+__pycache__/
+*.pyc
+*.log
+.DS_Store
