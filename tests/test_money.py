@@ -10,7 +10,7 @@ import tempfile
 import unittest
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
-import app  # noqa: E402
+import core, feeds, grading, model, slips  # noqa: E401,E402
 
 PAYOUTS = [
     {"entry_type": "power", "picks": 2, "payouts": [{"hits": 2, "multiplier": 3}]},
@@ -23,20 +23,20 @@ class TempData(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         root = pathlib.Path(self.tmp.name)
-        self._saved = (app.DATA, app.BANK_PATH, app.get_payouts)
-        app.DATA = root
-        app.BANK_PATH = root / "bankroll.json"
+        self._saved = (core.DATA, slips.BANK_PATH, slips.get_payouts)
+        core.DATA = root
+        slips.BANK_PATH = root / "bankroll.json"
 
         async def fake_payouts():
             return PAYOUTS
-        app.get_payouts = fake_payouts
+        slips.get_payouts = fake_payouts
 
     def tearDown(self):
-        app.DATA, app.BANK_PATH, app.get_payouts = self._saved
+        core.DATA, slips.BANK_PATH, slips.get_payouts = self._saved
         self.tmp.cleanup()
 
     def pick_record(self, pid, outcome, start="2026-12-01T00:00:00Z"):
-        f = app.sdir("nba", "picks") / f"{start[:10]}.json"
+        f = core.sdir("nba", "picks") / f"{start[:10]}.json"
         d = json.loads(f.read_text()) if f.exists() else {}
         d[pid] = {"start": start, "outcome": outcome}
         f.write_text(json.dumps(d))
@@ -45,24 +45,24 @@ class TempData(unittest.TestCase):
         book = {"entries": [{"id": "e1", "type": typ, "stake": stake, "status": "pending", "created": "2026-12-01",
                              "legs": [{"sport": "nba", "pick_id": pid, "side": side, "start": "2026-12-01T00:00:00Z",
                                        "player": pid, "stat": "PTS", "line": 10.5} for pid, side in legs]}]}
-        app.BANK_PATH.write_text(json.dumps(book))
-        return asyncio.run(app.settle_bankroll())["entries"][0]
+        slips.BANK_PATH.write_text(json.dumps(book))
+        return asyncio.run(slips.settle_bankroll())["entries"][0]
 
 
 class HitRates(unittest.TestCase):
     def test_push_left_out(self):
-        self.assertEqual(app.hit_rate([3, 2, 1, 2], 2), {"hits": 1, "n": 2, "pct": 50})
+        self.assertEqual(model.hit_rate([3, 2, 1, 2], 2), {"hits": 1, "n": 2, "pct": 50})
 
     def test_all_pushes(self):
-        self.assertIsNone(app.hit_rate([2, 2], 2))
+        self.assertIsNone(model.hit_rate([2, 2], 2))
 
     def test_half_line(self):
-        self.assertEqual(app.hit_rate([11, 10, 12], 10.5)["hits"], 2)
+        self.assertEqual(model.hit_rate([11, 10, 12], 10.5)["hits"], 2)
 
     def test_models_in_range(self):
-        p = app.p_over_poisson(2.0, 2)
+        p = model.p_over_poisson(2.0, 2)
         self.assertTrue(0 < p < 1)
-        self.assertAlmostEqual(app.p_over_normal(20, 5, 20), .5, places=2)
+        self.assertAlmostEqual(model.p_over_normal(20, 5, 20), .5, places=2)
 
 
 class Grading(TempData):
@@ -71,14 +71,14 @@ class Grading(TempData):
         self.pick_record("b", "under")
         self.pick_record("c", "push")
         leg = lambda pid, side: {"sport": "nba", "pick_id": pid, "side": side, "start": "2026-12-01T00:00:00Z"}  # noqa: E731
-        self.assertEqual(app._leg_result(leg("a", "O")), "win")
-        self.assertEqual(app._leg_result(leg("a", "U")), "loss")
-        self.assertEqual(app._leg_result(leg("b", "U")), "win")
-        self.assertEqual(app._leg_result(leg("c", "O")), "void")
+        self.assertEqual(slips._leg_result(leg("a", "O")), "win")
+        self.assertEqual(slips._leg_result(leg("a", "U")), "loss")
+        self.assertEqual(slips._leg_result(leg("b", "U")), "win")
+        self.assertEqual(slips._leg_result(leg("c", "O")), "void")
 
     def test_ungraded_old_leg_voids(self):
         leg = {"sport": "nba", "pick_id": "zz", "side": "O", "start": "2026-01-01T00:00:00Z"}
-        self.assertEqual(app._leg_result(leg), "void")
+        self.assertEqual(slips._leg_result(leg), "void")
 
 
 class Bankroll(TempData):
@@ -115,48 +115,48 @@ class Bankroll(TempData):
         book = {"entries": [{"id": "e1", "type": "power", "stake": 10, "status": "pending", "created": "2026-12-01",
                              "legs": [{"sport": "nba", "pick_id": "a", "side": "O", "start": "2026-12-01T00:00:00Z"},
                                       {"sport": "nba", "pick_id": "new", "side": "O", "start": "2099-01-01T00:00:00Z"}]}]}
-        app.BANK_PATH.write_text(json.dumps(book))
-        self.assertEqual(asyncio.run(app.settle_bankroll())["entries"][0]["status"], "pending")
+        slips.BANK_PATH.write_text(json.dumps(book))
+        self.assertEqual(asyncio.run(slips.settle_bankroll())["entries"][0]["status"], "pending")
 
 
 class SlipMath(unittest.TestCase):
     def test_hits_dist(self):
-        d = app._hits_dist([.5, .5])
+        d = slips._hits_dist([.5, .5])
         self.assertEqual([round(x, 3) for x in d], [.25, .5, .25])
-        self.assertAlmostEqual(sum(app._hits_dist([.6, .7, .55, .8])), 1.0)
+        self.assertAlmostEqual(sum(slips._hits_dist([.6, .7, .55, .8])), 1.0)
 
     def test_ev(self):
-        d = app._hits_dist([.6, .6])
-        self.assertAlmostEqual(app._ev(d, PAYOUTS[0]), .36 * 3 - 1)
+        d = slips._hits_dist([.6, .6])
+        self.assertAlmostEqual(slips._ev(d, PAYOUTS[0]), .36 * 3 - 1)
 
     def test_corr_dist_independent_matches_exact(self):
         ps = [.6, .55, .7]
         R = [[1, 0, 0], [0, 1, 0], [0, 0, 1]]
-        exact, sim = app._hits_dist(ps), app._corr_dist(ps, R, sims=20000)
+        exact, sim = slips._hits_dist(ps), slips._corr_dist(ps, R, sims=20000)
         for a, b in zip(exact, sim):
             self.assertAlmostEqual(a, b, delta=.015)
 
     def test_positive_correlation_raises_all_hit(self):
         ps = [.6, .6]
-        ind = app._corr_dist(ps, [[1, 0], [0, 1]], sims=20000)[-1]
-        pos = app._corr_dist(ps, [[1, .4], [.4, 1]], sims=20000)[-1]
+        ind = slips._corr_dist(ps, [[1, 0], [0, 1]], sims=20000)[-1]
+        pos = slips._corr_dist(ps, [[1, .4], [.4, 1]], sims=20000)[-1]
         self.assertGreater(pos, ind + .02)
 
 
 class Calibration(unittest.TestCase):
     def test_no_curve_is_identity(self):
-        self.assertEqual(app.calib_p({}, "books", .63), .63)
+        self.assertEqual(model.calib_p({}, "books", .63), .63)
 
     def test_overconfident_pulled_down_and_monotonic(self):
         pairs = [(.7, i % 10 < 6) for i in range(2000)] + [(.55, i % 100 < 55) for i in range(2000)]
-        calib = {"nobooks": app.fit_calib(pairs)}
-        self.assertLess(app.calib_p(calib, "nobooks", .7), .68)
-        ys = [app.calib_p(calib, "nobooks", .5 + i / 100) for i in range(50)]
+        calib = {"nobooks": model.fit_calib(pairs)}
+        self.assertLess(model.calib_p(calib, "nobooks", .7), .68)
+        ys = [model.calib_p(calib, "nobooks", .5 + i / 100) for i in range(50)]
         self.assertEqual(ys, sorted(ys))
 
     def test_never_much_above_stated(self):
-        curve = app.fit_calib([(.6, True)] * 3000)
-        self.assertLessEqual(app.calib_p({"x": curve}, "x", .6), .62 + 1e-9)
+        curve = model.fit_calib([(.6, True)] * 3000)
+        self.assertLessEqual(model.calib_p({"x": curve}, "x", .6), .62 + 1e-9)
 
 
 class FirstQuarter(unittest.TestCase):
@@ -172,7 +172,7 @@ class FirstQuarter(unittest.TestCase):
                   {"period": {"number": 2}, "scoringPlay": True, "scoreValue": 2, "text": "A makes layup",
                    "type": {"text": "Layup"}, "participants": [{"athlete": {"id": "a"}}]}]}
         box = {"GS": [{"id": "a", "dnp": False}, {"id": "b", "dnp": False}, {"id": "c", "dnp": True}]}
-        g = app._parse_q1(js, box)
+        g = feeds._parse_q1(js, box)
         self.assertEqual(g["players"]["a"], {"team": "GS", "PTS": 3, "REB": 0, "AST": 0, "3PM": 1, "PRA": 3})
         self.assertEqual(g["players"]["b"]["PRA"], 2)  # 1 assist + 1 rebound
         self.assertNotIn("c", g["players"])  # did not play
@@ -185,8 +185,8 @@ class Timing(TempData):
                           "snaps": [{"t": "2026-12-04T08:00:00Z", "line": 10.5, "cons": 11.5, "side": "O", "p": 60},
                                     {"t": "2026-12-04T22:00:00Z", "line": 11.5, "cons": 11.5, "side": "O", "p": 55}]}
                 for i in range(40)}
-        (app.sdir("nba", "picks") / "2026-12-05.json").write_text(json.dumps(recs))
-        t = app.timing("nba", 3650)
+        (core.sdir("nba", "picks") / "2026-12-05.json").write_text(json.dumps(recs))
+        t = grading.timing("nba", 3650)
         self.assertEqual(t["moves"]["against_pct"], 100.0)
         self.assertIn("play early", t["advice"])
         b = {x["label"]: x for x in t["buckets"]}
@@ -196,8 +196,8 @@ class Timing(TempData):
 class SharpBooks(unittest.TestCase):
     def test_sharp_book_counts_more(self):
         books = [{"book": "novig", "over": -150, "under": 130}, {"book": "bovada", "over": 110, "under": -130}]
-        plain = sum(app.devig(b["over"], b["under"]) for b in books) / 2
-        self.assertGreater(app.wfair(books), plain + .01)  # pulled toward the sharp exchange's number
+        plain = sum(core.devig(b["over"], b["under"]) for b in books) / 2
+        self.assertGreater(feeds.wfair(books), plain + .01)  # pulled toward the sharp exchange's number
 
 
 if __name__ == "__main__":

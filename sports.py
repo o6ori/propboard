@@ -59,6 +59,8 @@ def nba_box(js: dict, id_pos: dict) -> dict:
 
 NBA = {
     "key": "nba", "label": "NBA", "parlay": "basketball_nba", "espn": "basketball/nba", "pp_league": "NBA",
+    # Only these PrizePicks markets are used; asking for just them roughly halves the credit cost of a pull.
+    "pp_markets": ["Points", "Rebounds", "Assists", "3-PT Made", "Pts+Rebs+Asts", "Pts+Rebs", "Pts+Asts", "Rebs+Asts"],
     "season_start": "2026-10-15", "schedule": "daily", "has_minutes": True,
     "markets": {
         "player_points": "PTS", "player_rebounds": "REB", "player_assists": "AST",
@@ -336,6 +338,7 @@ CFB = {
 NBA1Q = {
     **NBA,
     "key": "nba1q", "label": "NBA 1Q", "pp_league": "NBA1Q", "schedule": "none", "has_minutes": False,
+    "pp_markets": None,  # small board: one unfiltered pull is cheaper than one request per market
     "markets": {}, "no_odds": True, "q1": True, "pp_period": "1Q", "games_from": "nba", "dvp_positions": [], "box": None,
     "box_stats": None, "key_teammate": lambda v: False, "played": lambda v: True,
     "stats": [("PTS", "Points"), ("REB", "Rebounds"), ("AST", "Assists"), ("3PM", "3-PT Made"), ("PRA", "Pts+Rebs+Asts")],
