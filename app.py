@@ -591,7 +591,8 @@ def merge_pp(sport: str, props: dict) -> None:
                 "event_id": x.get("fixture_id", ""), "player": clean_player(x["player"]), "stat": stat,
                 "home": None, "away": None, "start": x["starts_at"][:19] + "Z", "dfs": {}, "books": [],
                 "pp_team": cfg["pp_team"].get(x.get("team"), x.get("team")),
-                "pp_opp": cfg["pp_team"].get(x.get("opponent"), x.get("opponent")),
+                "pp_opp": cfg["pp_team"].get(re.sub(r"\s+[12][QH]$", "", x.get("opponent") or ""),
+                                             re.sub(r"\s+[12][QH]$", "", x.get("opponent") or "")),
             }
         p["pp_api"] = x["line"]
         if x.get("tier", "standard") == "standard" and x.get("trending_count") is not None:
