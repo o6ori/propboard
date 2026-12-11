@@ -193,6 +193,23 @@ class Timing(TempData):
         self.assertEqual((b["12–24h before"]["n"], b["12–24h before"]["pct"]), (40, 50.0))
 
 
+class ModelScore(TempData):
+    def write(self, picks):
+        recs = {f"p{i}": {"start": "2026-12-05T00:00:00Z", "stat": "PTS", "line": 10.5, "outcome": out,
+                          "pick": {"side": "O", "p": p, "src": "projection"}} for i, (p, out) in enumerate(picks)}
+        (core.sdir("nba", "picks") / "2026-12-05.json").write_text(json.dumps(recs))
+
+    def test_honest_percentages_beat_a_coin_flip(self):
+        self.write([(80, "over")] * 8 + [(80, "under")] * 2)  # said 80%, hit 80%
+        s = grading.results("nba", 3650)["score"]
+        self.assertAlmostEqual(s["brier"], .16, places=4)
+        self.assertGreater(s["skill"], 0)
+
+    def test_overconfidence_scores_below_a_coin_flip(self):
+        self.write([(80, "over")] * 5 + [(80, "under")] * 5)  # said 80%, hit 50%
+        self.assertLess(grading.results("nba", 3650)["score"]["skill"], 0)
+
+
 class Devig(unittest.TestCase):
     def test_even_pair_is_fifty_fifty(self):
         self.assertAlmostEqual(core.devig(-115, -115), .5, places=6)

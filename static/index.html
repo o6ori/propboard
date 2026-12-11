@@ -580,6 +580,7 @@ async function loadResults(){
   el.innerHTML=ctl+replaySec+timingSec+`<div class="rgrid">
     <div class="card"><div class="v">${R.overall.pct}%</div><div class="l">All picks · ${R.overall.wins}/${R.overall.n}</div></div>
     <div class="card"><div class="v">${R.overall.pred}%</div><div class="l">Average predicted</div></div>
+    ${R.score?`<div class="card" title="Brier score ${R.score.brier} (a coin flip scores 0.250, lower is better) · log loss ${R.score.logloss} (coin flip 0.693). Skill above 0 means the percentages beat guessing 50/50; it rewards being right about how sure to be, not just picking the right side."><div class="v">${R.score.skill>0?"+":""}${R.score.skill}%</div><div class="l">Model skill vs coin flip</div></div>`:""}
     <div class="card"><div class="v">${R.top6.pct??"–"}%</div><div class="l">Top 6 per day · ${R.top6.wins}/${R.top6.n}</div></div>
     <div class="card"><div class="v">54.2%</div><div class="l">6-pick flex break-even</div></div></div>
   <div class="rsec"><h3>Calibration: do higher picks hit more?</h3>${tbl(R.buckets,"Pick %")}<div class="off">Bar = actual hit rate; tick = what the picks predicted. Well calibrated when they line up.</div></div>

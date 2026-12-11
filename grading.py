@@ -166,10 +166,18 @@ def results(sport: str, days: int = 30, pp_only: bool = False) -> dict:
            "avg_move": round(mean(x["move"] for x in moved), 2) if moved else None,
            "toward": round(100 * sum(1 for x in moved if x["move"] > 0) / len(moved), 1) if moved else None,
            "close_fav": round(100 * sum(1 for x in clv_items if x["close"] > 50) / len(clv_items), 1) if clv_items else None}
+    # Whole-model score: Brier and log loss of the stated %, against a coin flip (0.25 / 0.693). Unlike hit rate,
+    # these reward saying 70% only when 70% is right, so they show whether a formula change really helped.
+    score = None
+    if graded:
+        ps = [(min(max(x["pick"]["p"] / 100, .01), .99), x["won"]) for x in graded]
+        brier = mean((p - y) ** 2 for p, y in ps)
+        score = {"n": len(ps), "brier": round(brier, 4), "logloss": round(mean(-math.log(p if y else 1 - p) for p, y in ps), 4),
+                 "skill": round(100 * (1 - brier / .25), 1)}
     recent = sorted(graded + [r for r in picked if r.get("outcome") == "push"],
                     key=lambda r: r["start"], reverse=True)[:200]
     return {"sport": sport, "days": days, "tracked": len(recs), "picked": len(picked), "pending": pending,
-            "overall": agg(graded), "top6": agg(top6), "buckets": buckets, "by_src": by_src, "by_stat": by_stat,
+            "overall": agg(graded), "score": score, "top6": agg(top6), "buckets": buckets, "by_src": by_src, "by_stat": by_stat,
             "daily": daily, "clv": clv, "weights": read_json(sdir(sport) / "weights.json", {}) or {"status": "waiting", "n": len(graded)},
             "recent": [{k: r.get(k) for k in ("player", "team", "opp", "stat", "start", "line", "open_line", "pick",
                                              "actual", "outcome", "won", "pp")} for r in recent]}
