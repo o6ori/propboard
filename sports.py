@@ -362,6 +362,8 @@ CBB.update(pl_sport="basketball_ncaab", pl_markets=_PL_HOOPS)
 NBA1Q.update(pl_sport="basketball_nba", pl_markets=_PL_HOOPS, pl_period="q1")
 NFL.update(pl_sport="football_nfl", pl_markets=_PL_FOOTBALL)
 CFB.update(pl_sport="football_ncaaf", pl_markets=_PL_FOOTBALL)
+# NHL counts are noisy: a slower recency fade (30-game half-life) replay-tested better than 12 (2026-12-11).
+NHL["ewma_hl"] = 30
 NHL.update(pl_sport="hockey_nhl", pl_markets={
     "player_shots_on_goal": "SOG", "player_points": "PTS", "player_assists": "A", "player_goals": "G",
     "player_power_play_points": "PPP", "player_hits": "HIT", "player_blocked_shots": "BLK"})

@@ -370,7 +370,8 @@ def generic_proj(sport: str, row: dict, ctx: dict, series: list, lg_total: float
     if sport == "nba" or ctx.get("proj") is not None or len(series) < 5 or row["line"] is None:
         return
     # A suspected role change keeps the recent-heavy blend: older games describe a different role.
-    base = (.8 * mean(series[:5]) + .2 * mean(series)) if ctx.get("mismatch") else ewma(series)
+    base = (.8 * mean(series[:5]) + .2 * mean(series)) if ctx.get("mismatch") else ewma(
+        series, SPORTS[sport].get("ewma_hl", EWMA_HALF_LIFE))
     f = 1.0
     d = row.get("dvp")
     if d and d.get("lg"):
