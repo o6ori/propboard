@@ -222,6 +222,19 @@ class Devig(unittest.TestCase):
         self.assertAlmostEqual(core.devig(-200, 160) + core.devig(160, -200), 1, places=6)
 
 
+class RecencyAverage(unittest.TestCase):
+    def test_constant_series_is_its_mean(self):
+        self.assertAlmostEqual(model.ewma([7.0] * 20), 7.0)
+
+    def test_leans_toward_recent_games(self):
+        series = [20.0] * 5 + [10.0] * 30  # newest first: a recent hot streak
+        self.assertGreater(model.ewma(series), sum(series) / len(series))
+        self.assertLess(model.ewma(series), 20.0)
+
+    def test_half_life(self):
+        self.assertAlmostEqual(model.ewma([1.0] + [0.0] * 11 + [1.0], half_life=12), 1.5 / sum(.5 ** (i / 12) for i in range(13)))
+
+
 class CountModel(unittest.TestCase):
     def test_nb_equals_poisson_without_extra_spread(self):
         self.assertAlmostEqual(model.p_over_nb(2.2, 2.2, 1.5), model.p_over_poisson(2.2, 1.5), places=9)

@@ -12,7 +12,7 @@ import httpx
 
 from core import UA, mean, now_iso, read_json, sdir, write_json
 from feeds import _q1_state, ensure_box, get_logs, merge_box_stats, q1_logs
-from model import DEFAULT_WEIGHTS, calib_p, count_var, fit_calib, hit_rate, load_calib, load_weights, p_over_nb, p_over_normal, parse_ts, shrunk
+from model import DEFAULT_WEIGHTS, calib_p, count_var, ewma, fit_calib, hit_rate, load_calib, load_weights, p_over_nb, p_over_normal, parse_ts, shrunk
 from sports import SPORTS
 
 
@@ -353,7 +353,7 @@ def replay_preds(sport: str) -> list[tuple]:
                 parts = [(v, w) for v, w in parts if v is not None]
                 hist = sum(v * w for v, w in parts) / sum(w for _, w in parts)
                 hist = .5 + (hist - .5) * min(1.0, (sea or {"n": 0})["n"] / 8)
-                mu = .5 * mean(rec[:5]) + .5 * mean(rec)
+                mu = ewma(rec)
                 pm = (p_over_nb(mu, count_var(rec, mu), line) if mean(rec) < 6 and min(rec) >= 0
                       else p_over_normal(mu, max(statistics.pstdev(rec), 1.0), line))
                 p = (W["m"] * pm + W["h"] * hist) / (W["m"] + W["h"]) if W["m"] + W["h"] > 0 else hist

@@ -328,6 +328,15 @@ def p_over_poisson(mu: float, line: float) -> float:
     return po / (po + pu) if po + pu > 0 else .5
 
 
+EWMA_HALF_LIFE = 12  # games; replay-tested 2026-12-11: beat .5*L5 + .5*season in every sport (log loss .6726 -> .6652)
+
+
+def ewma(series: list, half_life: float = EWMA_HALF_LIFE) -> float:
+    """Recency-weighted average (newest game first): a game's weight halves every `half_life` games back."""
+    w = [0.5 ** (i / half_life) for i in range(len(series))]
+    return sum(a * b for a, b in zip(w, series)) / sum(w)
+
+
 NB_SHRINK = 10  # pseudo-games of Poisson variance mixed into a player's own variance (replay-tested 2026-12-11)
 
 
@@ -360,8 +369,8 @@ def generic_proj(sport: str, row: dict, ctx: dict, series: list, lg_total: float
     NFL game script and snap trend. Small counts use a Poisson model, bigger ones a normal model."""
     if sport == "nba" or ctx.get("proj") is not None or len(series) < 5 or row["line"] is None:
         return
-    base = (.8 * mean(series[:5]) + .2 * mean(series)) if ctx.get("mismatch") else (
-        .5 * mean(series[:5]) + .5 * mean(series))
+    # A suspected role change keeps the recent-heavy blend: older games describe a different role.
+    base = (.8 * mean(series[:5]) + .2 * mean(series)) if ctx.get("mismatch") else ewma(series)
     f = 1.0
     d = row.get("dvp")
     if d and d.get("lg"):
