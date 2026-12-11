@@ -334,6 +334,33 @@ def p_over_poisson(mu: float, line: float) -> float:
     return po / (po + pu) if po + pu > 0 else .5
 
 
+NB_SHRINK = 10  # pseudo-games of Poisson variance mixed into a player's own variance (replay-tested 2026-12-11)
+
+
+def count_var(series: list, mu: float) -> float:
+    """A player's game-to-game variance for a count stat, shrunk toward Poisson (variance = mean)."""
+    n = len(series)
+    s2 = statistics.pvariance(series) if n >= 2 else mu
+    return (n * s2 + NB_SHRINK * mu) / (n + NB_SHRINK)
+
+
+def p_over_nb(mu: float, var: float, line: float) -> float:
+    """Gamma-Poisson (negative binomial): like Poisson, but allows the extra spread real counts show."""
+    if var <= mu * 1.0001:
+        return p_over_poisson(mu, line)
+    r = mu * mu / (var - mu)
+    q = mu / (r + mu)
+    k = math.floor(line)
+    pmf = [(1 - q) ** r]
+    for i in range(k):
+        pmf.append(pmf[-1] * (i + r) / (i + 1) * q)
+    po = max(0.0, 1 - sum(pmf))
+    if line != int(line):
+        return po
+    pu = sum(pmf[:-1])
+    return po / (po + pu) if po + pu > 0 else .5
+
+
 def generic_proj(sport: str, row: dict, ctx: dict, series: list, lg_total: float | None) -> None:
     """Projection for sports without a minutes model: recent/season average scaled by defense, game total,
     NFL game script and snap trend. Small counts use a Poisson model, bigger ones a normal model."""
@@ -372,7 +399,7 @@ def generic_proj(sport: str, row: dict, ctx: dict, series: list, lg_total: float
         f *= min(max(1 + .5 * (sn["l3"] / sn["season"] - 1), .88), 1.12)
     mu = base * f if row["stat"] == "PM" else max(base * f, .01)
     if mean(series) < 6 and min(series) >= 0 and row["stat"] != "PM":
-        p = p_over_poisson(mu, row["line"])
+        p = p_over_nb(mu, count_var(series, mu), row["line"])
     else:
         sd = max(statistics.pstdev(series), 1.0)
         p = p_over_normal(mu, sd, row["line"])

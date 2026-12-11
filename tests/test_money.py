@@ -193,6 +193,32 @@ class Timing(TempData):
         self.assertEqual((b["12–24h before"]["n"], b["12–24h before"]["pct"]), (40, 50.0))
 
 
+class Devig(unittest.TestCase):
+    def test_even_pair_is_fifty_fifty(self):
+        self.assertAlmostEqual(core.devig(-115, -115), .5, places=6)
+
+    def test_shin_gives_favorite_a_bit_more_than_plain(self):
+        po, pu = core.american_to_prob(-200), core.american_to_prob(160)
+        plain = po / (po + pu)
+        self.assertGreater(core.devig(-200, 160), plain)
+        self.assertLess(core.devig(-200, 160), plain + .02)
+        self.assertAlmostEqual(core.devig(-200, 160) + core.devig(160, -200), 1, places=6)
+
+
+class CountModel(unittest.TestCase):
+    def test_nb_equals_poisson_without_extra_spread(self):
+        self.assertAlmostEqual(model.p_over_nb(2.2, 2.2, 1.5), model.p_over_poisson(2.2, 1.5), places=9)
+
+    def test_extra_spread_pulls_toward_the_tails(self):
+        # mean 2.5, line 2.5: more spread means more 0-1 games and more 4+ games
+        self.assertLess(model.p_over_nb(2.5, 5.0, 2.5), model.p_over_poisson(2.5, 2.5))
+        self.assertGreater(model.p_over_nb(2.5, 5.0, 5.5), model.p_over_poisson(2.5, 5.5))
+
+    def test_whole_number_line_drops_pushes(self):
+        p = model.p_over_nb(2.0, 3.0, 2)
+        self.assertTrue(0 < p < 1)
+
+
 class SharpBooks(unittest.TestCase):
     def test_sharp_book_counts_more(self):
         books = [{"book": "novig", "over": -150, "under": 130}, {"book": "bovada", "over": 110, "under": -130}]

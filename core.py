@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 import os
 import re
 import statistics
@@ -121,9 +122,25 @@ def american_to_prob(a: float) -> float:
 
 
 def devig(over: float, under: float) -> float:
-    """No-vig probability of the over from a paired American-odds market."""
+    """No-vig probability of the over from a paired American-odds market.
+
+    Shin's method: books shade longshots more than favorites, so on a lopsided pair it gives the favorite a little
+    more than plain normalising does (identical on an even pair)."""
     po, pu = american_to_prob(over), american_to_prob(under)
-    return po / (po + pu)
+    s = po + pu
+    if s <= 1:
+        return po / s
+    def shin(z):
+        return [(math.sqrt(z * z + 4 * (1 - z) * x * x / s) - z) / (2 * (1 - z)) for x in (po, pu)]
+    lo, hi = 0.0, .4
+    for _ in range(60):  # solve for the insider share z that makes the two probabilities sum to 1
+        z = (lo + hi) / 2
+        if sum(shin(z)) > 1:
+            lo = z
+        else:
+            hi = z
+    a, b = shin((lo + hi) / 2)
+    return a / (a + b)
 
 
 def mean(xs, default=None):
