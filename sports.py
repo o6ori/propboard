@@ -347,4 +347,26 @@ NBA1Q = {
                       "props, so these picks rest on first-quarter game logs and a projection, with no book odds.",
 }
 
+# PropLine (prop-line.com) serves the same PrizePicks standard lines for free (1,000 requests a day, one request per
+# sport), so it is the PrizePicks source wherever it covers a sport; the paid PrizePicks API is the fallback.
+# pl_markets: PropLine market key -> our stat code.
+_PL_HOOPS = {"player_points": "PTS", "player_rebounds": "REB", "player_assists": "AST", "player_threes": "3PM",
+             "player_points_rebounds_assists": "PRA", "player_points_rebounds": "PR", "player_points_assists": "PA",
+             "player_rebounds_assists": "RA"}
+_PL_FOOTBALL = {"player_pass_yds": "PASS_YDS", "player_pass_tds": "PASS_TD", "player_pass_completions": "CMP",
+                "player_pass_attempts": "PASS_ATT", "player_pass_interceptions": "INT", "player_rush_yds": "RUSH_YDS",
+                "player_rush_attempts": "RUSH_ATT", "player_receptions": "REC", "player_reception_yds": "REC_YDS",
+                "player_rush_reception_yds": "RR_YDS", "player_pass_rush_yds": "PR_YDS", "player_reception_targets": "TGT"}
+NBA.update(pl_sport="basketball_nba", pl_markets=_PL_HOOPS)
+CBB.update(pl_sport="basketball_ncaab", pl_markets=_PL_HOOPS)
+NBA1Q.update(pl_sport="basketball_nba", pl_markets=_PL_HOOPS, pl_period="q1")
+NFL.update(pl_sport="football_nfl", pl_markets=_PL_FOOTBALL)
+CFB.update(pl_sport="football_ncaaf", pl_markets=_PL_FOOTBALL)
+NHL.update(pl_sport="hockey_nhl", pl_markets={
+    "player_shots_on_goal": "SOG", "player_points": "PTS", "player_assists": "A", "player_goals": "G",
+    "player_power_play_points": "PPP", "player_hits": "HIT", "player_blocked_shots": "BLK"})
+EPL.update(pl_sport="soccer_epl", pl_markets={
+    "player_shots": "SHOT", "player_shots_on_target": "SOT", "player_assists": "A", "player_fouls": "FC",
+    "player_fouls_drawn": "FS"})
+
 SPORTS = {"nba": NBA, "nfl": NFL, "nhl": NHL, "cbb": CBB, "mlb": MLB, "epl": EPL, "cfb": CFB, "nba1q": NBA1Q}

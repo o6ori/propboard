@@ -38,6 +38,7 @@ PARLAY_KEY = os.environ.get("PARLAY_API_KEY", "")
 
 
 PP_KEY = os.environ.get("PRIZEPICKS_API_KEY", "")
+PL_KEY = os.environ.get("PROPLINE_API_KEY", "")
 
 
 ESPN_SITE = "https://site.api.espn.com/apis/site/v2/sports/{path}"
@@ -223,7 +224,10 @@ def clean_settings(body: dict) -> dict:
 
 
 def latest_credits(name: str) -> int | None:
-    metas = [read_json(sdir(s) / name, {}) or {} for s in SPORTS]
+    # PropLine pulls (free) carry no PrizePicks credit count, so only look at pulls that do.
+    metas = [m for m in (read_json(sdir(s) / name, {}) or {} for s in SPORTS) if m.get("credits_remaining") is not None]
+    if not metas:
+        return None
     m = max(metas, key=lambda m: m.get("fetched_ts") or 0)
     return m.get("credits_remaining")
 

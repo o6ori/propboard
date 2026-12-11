@@ -34,7 +34,7 @@ async def run_scheduled(sport: str, st: dict, state: dict) -> None:
     if c["pp"]:
         left = latest_credits("pp_meta.json")
         cost = sport_pull_cost(sport, "pp_meta.json", 6)
-        if left is not None and left - cost < st["reserve_pp"]:
+        if cost and left is not None and left - cost < st["reserve_pp"]:
             sched_log(state, f"{label}: skipped PrizePicks, {left} credits left, a pull costs about {cost} "
                              f"(reserve {st['reserve_pp']})")
         else:

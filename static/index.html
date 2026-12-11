@@ -403,6 +403,9 @@ async function load(){
   $("#note").innerHTML=b.note?`<div class="note">${esc(b.note)}</div>`:"";
   $("#oddsAge").textContent=ago(b.meta.fetched_at);$("#oddsCr").textContent=b.meta.credits_remaining??"?";
   $("#ppAge").textContent=ago(b.pp_meta.fetched_at);$("#ppCr").textContent=b.pp_meta.credits_remaining??"?";
+  const viaPL=b.pp_meta.source==="PropLine";
+  $("#refPP").textContent=viaPL?"Refresh · free":"Refresh · ~4 cr";
+  $("#refPP").title=viaPL?`Via PropLine (free, ${b.pp_meta.requests_remaining??"?"} of 1,000 requests left today)`:"About 1 PrizePicks API credit per 100 lines";
   const games=[...new Map(S.rows.map(r=>[r.game,r.start])).entries()].sort((a,b)=>a[1].localeCompare(b[1]));
   $("#game").innerHTML=`<option value="">All games (${games.length})</option>`+games.map(([g,t])=>`<option value="${esc(g)}">${esc(g)} · ${time(t)}</option>`).join("");
   render();

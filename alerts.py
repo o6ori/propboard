@@ -156,7 +156,7 @@ async def injury_watch(sport: str, state: dict) -> None:
 def sport_pull_cost(sport: str, meta: str, default: int) -> int:
     """Credits one pull of this sport costs: measured on the last pull, else estimated from its size."""
     m = read_json(sdir(sport) / meta, {}) or {}
-    if m.get("cost"):
+    if "cost" in m:
         return m["cost"]
     if meta == "pp_meta.json" and m.get("rows"):
         return -(-m["rows"] // 100)

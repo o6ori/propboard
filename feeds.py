@@ -6,11 +6,12 @@ import asyncio
 import re
 import time
 from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
 
 import httpx
 from fastapi import HTTPException
 
-from core import DATA, ESPN_LOG, ESPN_SITE, INJURY_TTL, LOG_TTL, MIN_REFRESH_SECONDS, PARLAY_KEY, PP_KEY, ROSTER_TTL, SEASON_TTL, UA, clean_player, devig, fresh, mean, norm_name, now_iso, read_json, sdir, sport_cfg, write_json
+from core import DATA, ESPN_LOG, ESPN_SITE, INJURY_TTL, LOG_TTL, MIN_REFRESH_SECONDS, PARLAY_KEY, PL_KEY, PP_KEY, ROSTER_TTL, SEASON_TTL, UA, clean_player, devig, fresh, latest_credits, mean, norm_name, now_iso, read_json, sdir, sport_cfg, write_json
 from sports import SPORTS, norm_label
 
 
@@ -412,15 +413,104 @@ async def fetch_props(sport: str) -> dict:
     return meta
 
 
+def _pl_team_abbr(sport: str) -> dict:
+    """Full team name -> ESPN abbreviation, from the cached roster (PropLine names teams in full)."""
+    roster = read_json(sdir(sport if not SPORTS[sport].get("games_from") else SPORTS[sport]["games_from"]) / "roster.json", {}) or {}
+    players = roster.get("players", roster) if isinstance(roster, dict) else {}
+    return {v["team"]: v["team_abbr"] for v in players.values() if isinstance(v, dict) and v.get("team") and v.get("team_abbr")}
+
+
+def _same_team(full: str | None, name: str | None) -> bool:
+    """'Detroit Red Wings' vs 'Detroit Red Wings' / 'Detroit' / 'DET Red Wings'."""
+    if not full or not name:
+        return False
+    if full == name or full.startswith(name + " "):
+        return True
+    a, b = full.split(), name.split()
+    return len(b) >= 2 and len(a) >= 2 and a[-1] == b[-1] and (a[0][:3].upper() == b[0][:3].upper() or b[0].isupper())
+
+
+def _pl_player_team(sport: str) -> dict:
+    """Normalized player name -> full team name, from the cached roster."""
+    roster = read_json(sdir(SPORTS[sport].get("games_from") or sport) / "roster.json", {}) or {}
+    players = roster.get("players", roster) if isinstance(roster, dict) else {}
+    return {norm_name(v["name"]): v["team"] for v in players.values() if isinstance(v, dict) and v.get("name") and v.get("team")}
+
+
+async def fetch_pp_propline(sport: str, cfg: dict, meta_path: Path) -> dict:
+    """PrizePicks standard lines via PropLine: one request per sport, rows shaped like the PrizePicks API's."""
+    meta_credits_before = (read_json(meta_path, {}) or {}).get("credits_remaining")
+    params = {"markets": ",".join(cfg["pl_markets"]), "bookmakers": "prizepicks"}
+    if cfg.get("pl_period"):
+        params["period"] = cfg["pl_period"]
+    async with httpx.AsyncClient(timeout=60) as client:
+        r = await client.get(f"https://api.prop-line.com/v1/sports/{cfg['pl_sport']}/odds", params=params,
+                             headers={"X-API-Key": PL_KEY, "Accept-Encoding": "gzip"})
+    if r.status_code != 200:
+        raise HTTPException(r.status_code, f"PropLine error: {r.text[:300]}")
+    abbr = _pl_team_abbr(sport)
+    espn_names = {}
+    if cfg.get("espn"):
+        async with httpx.AsyncClient(timeout=30, headers=UA) as client:
+            try:
+                js = (await client.get(ESPN_SITE.format(path=cfg["espn"]) + "/teams", params=cfg.get("teams_params") or {})).json()
+                espn_names = {t["team"]["id"]: t["team"]["displayName"] for t in js["sports"][0]["leagues"][0]["teams"]}
+            except (httpx.HTTPError, ValueError, KeyError, IndexError):
+                pass
+    by_player = _pl_player_team(sport)  # some feeds (college) leave player_team empty
+    # merge_pp looks stats up by PrizePicks' own (normalized) name, so hand it the pp_stats key for each code.
+    pp_name = {}
+    for k, code in cfg["pp_stats"].items():
+        pp_name.setdefault(code, k)
+    rows, seen = [], set()
+    for ev in r.json():
+        # College feeds use short school names ("Tennessee St."), but carry ESPN team ids: use ESPN's full names.
+        teams = {espn_names.get(str(ev.get(f"{side}_team_id") or "").removeprefix(f"espn.{cfg['pl_sport'].split('_')[-1]}:"),
+                                ev.get(f"{side}_team")) for side in ("home", "away")}
+        for bk in ev.get("bookmakers", []):
+            for m in bk.get("markets", []):
+                code = cfg["pl_markets"].get(m.get("key"))
+                if not code or m.get("suspended_at"):
+                    continue
+                for o in m.get("outcomes", []):
+                    # "A + B" descriptions are PrizePicks two-player combo props, which the board doesn't model.
+                    if o.get("dfs_odds_type") != "standard" or o.get("point") is None or " + " in (o.get("description") or ""):
+                        continue
+                    key = (o.get("description"), code)
+                    if key in seen:
+                        continue
+                    seen.add(key)
+                    # PropLine's player_team varies ("WAS Commanders", "Detroit", or empty): trust the roster first.
+                    team = by_player.get(norm_name(o.get("description") or "")) or o.get("player_team")
+                    mine = next((t for t in teams if _same_team(t, team)), None)
+                    opp = next((t for t in teams if t != mine), None) if mine else None
+                    rows.append({
+                        "player": o.get("description"), "stat": pp_name.get(code, code), "line": o["point"],
+                        "tier": "standard", "status": "active", "period": cfg.get("pp_period", "Full game"),
+                        "team": abbr.get(team, team), "opponent": abbr.get(opp, opp),
+                        "starts_at": ev["commence_time"], "fixture_id": f"pl{ev['id']}", "league": cfg.get("pp_league"),
+                        "observed_at": o.get("last_seen_at"), "player_id": o.get("player_id"),
+                    })
+    write_json(sdir(sport) / "pp_raw.json", rows)
+    # PrizePicks credits are untouched by a PropLine pull: carry the last known count so it stays visible.
+    meta = {"fetched_at": now_iso(), "fetched_ts": time.time(), "source": "PropLine", "cost": 0,
+            "credits_remaining": latest_credits("pp_meta.json") or meta_credits_before,
+            "requests_remaining": int(r.headers.get("x-daily-remaining", -1)), "rows": len(rows)}
+    write_json(meta_path, meta)
+    return meta
+
+
 async def fetch_pp(sport: str) -> dict:
     """Standard-tier PrizePicks lines (ParlayAPI's PrizePicks feed is mostly goblins/demons)."""
     cfg = sport_cfg(sport)
-    if not PP_KEY:
-        raise HTTPException(500, "PRIZEPICKS_API_KEY missing from .env")
     meta_path = sdir(sport) / "pp_meta.json"
     meta = read_json(meta_path, {})
     if meta.get("fetched_ts") and time.time() - meta["fetched_ts"] < MIN_REFRESH_SECONDS:
         raise HTTPException(429, "PrizePicks lines were refreshed under 10 minutes ago.")
+    if PL_KEY and cfg.get("pl_markets"):
+        return await fetch_pp_propline(sport, cfg, meta_path)
+    if not PP_KEY:
+        raise HTTPException(500, "PRIZEPICKS_API_KEY missing from .env")
     # Billing is per block of 100 rows *requested*, so 100-row pages waste nothing on the last page.
     rows, remaining, pages, by_market = [], -1, 0, {}
     async with httpx.AsyncClient(timeout=60) as client:
