@@ -13,6 +13,7 @@ from fastapi.staticfiles import StaticFiles
 
 from alerts import credit_runway, env_get, env_set, health_report, telegram_send, watch_alerts
 from board import build_board
+import access
 from core import ROOT, SETTINGS_PATH, STATE_PATH, UA, UI_PATH, clean_settings, fresh, get_settings, latest_credits, now_iso, read_json, sdir, sport_cfg, write_json
 from feeds import _season_status, ensure_season, fetch_pp, fetch_props, get_logs, get_payouts, load_boxes, merge_box_stats
 from grading import grade, replay, results, timing
@@ -26,30 +27,49 @@ from sports import SPORTS
 app = FastAPI(title="propboard")
 
 
-LOCAL = {"127.0.0.1", "::1", "localhost"}
+OPEN_PATHS = ("/api/health", "/static/manifest.json", "/static/icon-192.png", "/static/icon-512.png",
+              "/static/apple-touch-icon.png")
 
 
 @app.middleware("http")
 async def phone_access(request: Request, call_next):
-    """Requests from this Mac pass; other devices (your phone) need the private access key once."""
-    from fastapi.responses import HTMLResponse, RedirectResponse
-    host = request.client.host if request.client else ""
-    if host in LOCAL or request.url.path in ("/api/health","/static/manifest.json", "/static/icon-192.png",
-                                             "/static/icon-512.png", "/static/apple-touch-icon.png"):
+    """This Mac is the owner. Other devices need a key once: yours (full access) or a friend's (view-only).
+
+    Requests that came through a tunnel (Tailscale Funnel) are never treated as this Mac, even though the tunnel
+    hands them over locally."""
+    from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
+    if access.is_local(request):
+        request.state.role, request.state.friend = "owner", None
         return await call_next(request)
-    key = env_get("PROPBOARD_ACCESS_KEY")
-    import secrets as _s
+    if request.url.path in OPEN_PATHS:
+        request.state.role, request.state.friend = None, None
+        return await call_next(request)
     if request.url.path == "/login":
         given = request.query_params.get("key", "")
-        if key and _s.compare_digest(given, key):
+        role, _ = access.role_for(given)
+        if role:
             resp = RedirectResponse("/", status_code=303)
-            resp.set_cookie("pb_key", key, max_age=365 * 86400, httponly=True, samesite="strict")
+            resp.set_cookie("pb_key", given, max_age=365 * 86400, httponly=True, samesite="strict",
+                            secure=request.url.scheme == "https" or "tailscale-funnel-request" in request.headers)
             return resp
         return HTMLResponse("Wrong or missing key.", status_code=401)
-    if key and _s.compare_digest(request.cookies.get("pb_key", ""), key):
+    role, name = access.role_for(request.cookies.get("pb_key", ""))
+    if role == "owner":
+        request.state.role, request.state.friend = "owner", None
         return await call_next(request)
-    return HTMLResponse("<p style='font-family:sans-serif'>PropBoard is private. Open the phone link from "
-                        "phone-link.txt on your Mac.</p>", status_code=401)
+    if role == "friend":
+        if not access.friend_allowed(request.method, request.url.path):
+            return JSONResponse({"detail": "View-only access"}, status_code=403)
+        access.touch(name)
+        request.state.role, request.state.friend = "friend", name
+        return await call_next(request)
+    return HTMLResponse("<p style='font-family:sans-serif'>PropBoard is private. Ask the owner for an invite link.</p>",
+                        status_code=401)
+
+
+@app.get("/api/whoami")
+async def whoami(request: Request):
+    return {"role": getattr(request.state, "role", None), "name": getattr(request.state, "friend", None)}
 
 
 @app.get("/api/config")
@@ -161,7 +181,11 @@ async def _start_scheduler():
 
 
 @app.get("/api/settings")
-async def settings_get():
+async def settings_get(request: Request):
+    if getattr(request.state, "role", None) != "owner":  # friends: only what the slip builder needs
+        st = get_settings()
+        return {"settings": {"bankroll": 0, "kelly_fraction": st["kelly_fraction"], "max_stake_pct": st["max_stake_pct"],
+                             "ud_payouts": st["ud_payouts"]}, "log": [], "credits": {}}
     state = read_json(STATE_PATH, {}) or {}
     return {"settings": get_settings(), "log": state.get("log", [])[:20],
             "credits": {"parlay": latest_credits("props_meta.json"), "pp": latest_credits("pp_meta.json")}}

@@ -458,7 +458,7 @@ async function refreshLive(){const started=S.slip.filter(l=>new Date(l.start)<=D
 setInterval(()=>{if(S.slip.some(l=>new Date(l.start)<=Date.now()&&(S.live[l.id]?.state!=="post")))refreshLive()},60000);
 function liveCell(l){const x=S.live[l.id];if(!x||x.state==="pre"||x.value==null)return"";const sd=legSide(l),ok=sd==="O"?x.value>l.line:x.value<l.line,fin=x.state==="post";
   return ` <span class="live ${ok?"ok":fin?"bad":"pend"}">${x.value}/${l.line}${fin?" final":" · "+esc(x.detail||"")}</span>`}
-function pushUI(){clearTimeout(S._ui);S._ui=setTimeout(()=>fetch("/api/ui",{method:"POST",headers:{"Content-Type":"application/json"},
+function pushUI(){if(S.viewer)return;clearTimeout(S._ui);S._ui=setTimeout(()=>fetch("/api/ui",{method:"POST",headers:{"Content-Type":"application/json"},
   body:JSON.stringify({watch:[...S.watch],slip:S.slip})}).then(r=>r.json()).then(j=>S.uiAt=j.updated).catch(()=>{}),400)}
 async function pullUI(){try{const j=await (await fetch("/api/ui")).json();
   if(!j.updated){if(S.watch.size||S.slip.length)pushUI();return}
@@ -509,7 +509,7 @@ function renderSlip(){
   <div class="off" style="margin-top:4px">Bankroll $<input type="number" id="bankroll" value="${bank||""}" placeholder="0" style="width:70px;background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:2px 5px;color:var(--text)"> · Stake = ${kf}× Kelly, max ${100*cap}% of bankroll (change in Auto-refresh). The pick percentages are estimates, so stakes stay small.</div>`:""}
   ${hasCorr?`<div class="off" style="margin-top:6px">Adjusted for how these players' results move together in past games (all hit ${(100*dInd[n]).toFixed(1)}% if independent → ${(100*d[n]).toFixed(1)}%).</div>`:""}
   ${warns.map(w=>`<div class="warn">⚠ ${w}</div>`).join("")}
-  ${n>=2?`<div style="display:flex;gap:6px;margin-top:10px;align-items:center"><span class="muted">Played it?</span><select id="bankType"><option value="power" ${S.bankType==="power"?"selected":""}>Power</option><option value="flex" ${S.bankType==="flex"?"selected":""}>Flex</option></select><input type="number" id="bankStake" placeholder="$" style="width:70px;background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:4px 6px"><button class="btn" id="bankLog">Log entry</button></div>`:""}
+  ${n>=2&&!S.viewer?`<div style="display:flex;gap:6px;margin-top:10px;align-items:center"><span class="muted">Played it?</span><select id="bankType"><option value="power" ${S.bankType==="power"?"selected":""}>Power</option><option value="flex" ${S.bankType==="flex"?"selected":""}>Flex</option></select><input type="number" id="bankStake" placeholder="$" style="width:70px;background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:4px 6px"><button class="btn" id="bankLog">Log entry</button></div>`:""}
   <div style="display:flex;gap:6px;margin-top:10px"><button class="btn" id="slipFill" title="Top picks with sportsbook odds, one per game">Fill with best picks</button><button class="btn" id="slipClear">Clear</button></div>
   <div style="display:flex;gap:6px;margin-top:8px;align-items:center;flex-wrap:wrap"><span class="muted">Build best</span>
     <select id="bsN">${[2,3,4,5,6].map(k=>`<option ${k===(S.bsN||3)?"selected":""}>${k}</option>`).join("")}</select>
@@ -537,6 +537,7 @@ $("#slip").onclick=e=>{const t=e.target;
   else if(t.id==="slipClear"){S.slip=[];saveSlip()}
   else if(t.id==="bankLog")logEntry()};
 $("#slip").addEventListener("change",async e=>{if(e.target.id==="bankType")S.bankType=e.target.value;
+  if(e.target.id==="bankroll"&&S.viewer){const v=Math.max(0,+e.target.value||0);localStorage.setItem("pb_bank",v);S.set={...S.set,bankroll:v};renderSlip();return}
   if(e.target.id==="bankroll"){const v=Math.max(0,+e.target.value||0);const j=await (await fetch("/api/settings",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({bankroll:v})})).json();S.set=j.settings;renderSlip()}});
 async function logEntry(){const stake=+$("#bankStake").value;if(!(stake>0)){toast("Enter how much you played.");return}
   const legs=S.slip.map(l=>({pick_id:l.id,sport:l.sport,player:l.player,stat:l.stat,line:l.line,side:legSide(l),start:l.start,team:l.team}));
@@ -655,11 +656,24 @@ async function healthStatus(){try{const j=await (await fetch("/api/health?full=1
 async function tgStatus(){try{const j=await (await fetch("/api/telegram")).json();const el=$("#tgStat");if(el)el.textContent=j.chat?"linked":j.token?"token saved, not linked yet":"not set up"}catch(e){}}
 $("#modal").addEventListener("click",e=>{if(e.target.id==="modal")$("#modal").classList.remove("open")});
 
+// Friends get a view-only board: no refreshes (they spend the owner's credits), settings or bankroll.
+// Their slip, watchlist and bankroll for stake sizing stay in their own browser.
+function applyViewer(){
+  for(const sel of ["#setBtn","#refOdds","#refPP",'[data-v="bank"]'])document.querySelectorAll(sel).forEach(x=>x.style.display="none");
+  const b=document.createElement("div");
+  b.style.cssText="background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:6px 10px;margin:6px 0;font-size:12px;color:var(--muted)";
+  b.textContent="View-only. A personal research tool, not betting advice: the picks are unproven, so check every line in the app before you play, and only play where it's legal for you (18+/21+ by state).";
+  document.body.insertBefore(b,document.body.firstElementChild.nextSibling);
+}
+
 (async()=>{
   fetch("/api/payouts").then(r=>r.json()).then(j=>{S.payouts=j.data||[];S.ud=j.ud||[];renderSlip();refreshLive()});
   S.cfg=await (await fetch("/api/config")).json();
-  await pullUI();
-  fetch("/api/settings").then(r=>r.json()).then(j=>{S.set=j.settings;renderSlip()});
+  const me=await (await fetch("/api/whoami")).json().catch(()=>({}));
+  S.viewer=me.role==="friend";
+  if(S.viewer)applyViewer(); else await pullUI();
+  fetch("/api/settings").then(r=>r.json()).then(j=>{S.set=j.settings;
+    if(S.viewer)S.set.bankroll=+(localStorage.getItem("pb_bank")||0);renderSlip()});
   if(!S.cfg[S.sport])S.sport="nba";
   $("#sports").innerHTML=Object.entries(S.cfg).map(([k,c])=>`<button data-s="${k}">${esc(c.label)}</button>`).join("");
   setSport(S.sport);
