@@ -161,6 +161,23 @@ svg text{fill:var(--muted);font-size:10px}
 .gapb{display:inline-block;margin-left:4px;padding:0 4px;border-radius:4px;font-size:10px;font-weight:700}
 .gapb.up{background:rgba(47,191,113,.15);color:var(--good)}.gapb.dn{background:rgba(255,107,107,.15);color:var(--bad)}
 .why li{margin:3px 0}.why ul{margin:4px 0 0 18px;padding:0}
+/* ---------- lines-only boards (golf, cricket, table tennis): cards grouped by event ---------- */
+#lines{padding:4px 0 40px}
+.lgrp{margin:18px 0 4px}
+.lgh{display:flex;align-items:baseline;gap:10px;padding:0 2px 8px;border-bottom:1px solid var(--line)}
+.lgh b{font-size:15px}.lgh span{color:var(--muted);font-size:12px}.lgh .n{margin-left:auto}
+.lcards{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:10px;padding-top:12px}
+.lcard{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px 14px;display:flex;flex-direction:column;gap:10px}
+.lcard.started{opacity:.55}
+.lhead{display:flex;align-items:center;gap:10px;min-width:0}
+.lav{flex:0 0 36px;height:36px;border-radius:50%;display:grid;place-items:center;font-weight:700;font-size:13px;color:#0b0d12}
+.lhead .nm{font-weight:600;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.lhead .sub{color:var(--muted);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.lhead>div{min-width:0}
+.lstats{display:flex;flex-wrap:wrap;gap:8px}
+.lstat{flex:1 1 0;min-width:76px;display:flex;flex-direction:column;align-items:center;gap:2px;background:var(--panel2);border-radius:9px;padding:8px 6px}
+.lstat .v{font-size:20px;font-weight:700;line-height:1.1}.lstat .k{font-size:10px;color:var(--muted);text-transform:uppercase;letter-spacing:.4px;text-align:center}
+.lempty{color:var(--muted);text-align:center;padding:50px 0}
 .fltBtn{display:none}
 /* ---------- phone: each pick is a card; filters fold behind a button ---------- */
 @media (max-width:700px){
@@ -215,6 +232,8 @@ svg text{fill:var(--muted);font-size:10px}
   .slip{left:0;right:0;bottom:0;width:100%;border-radius:12px 12px 0 0;max-height:80vh}
   .drawer{width:100vw}
   .rt,.bk,.ev{display:block;overflow-x:auto}
+  #lines{padding:0 10px 140px}.lgh{flex-wrap:wrap;row-gap:2px}.lgh b{width:100%}.lgh .n{margin-left:auto}
+  .lcards{grid-template-columns:1fr}
 }
 </style>
 </head>
@@ -262,6 +281,7 @@ svg text{fill:var(--muted);font-size:10px}
     <div id="note"></div>
     <div id="results"></div>
     <div id="bank"></div>
+    <div id="lines" style="display:none"></div>
     <table id="board">
       <thead><tr>
         <th data-k="player">Player</th>
@@ -350,6 +370,8 @@ function filtered(){
 
 function render(){
   const rs=filtered();$("#count").textContent=`${rs.length} props`;
+  const LO=!!cfg().lines_only;$("#board").style.display=LO?"none":"";$("#lines").style.display=LO?"":"none";
+  if(LO){renderLines(rs);return}
   document.querySelectorAll("thead th").forEach(th=>{th.classList.toggle("sorted",th.dataset.k===S.sort);th.dataset.dir=S.dir>0?"▲":"▼"});
   if(!rs.length){$("#rows").innerHTML=`<tr><td colspan="${COLS}" class="empty">${S.rows.length?"No props match these filters.":"No props loaded for "+esc(cfg().label)+" yet."}</td></tr>`;return}
   $("#rows").innerHTML=rs.slice(0,600).map(r=>{
@@ -371,6 +393,29 @@ function render(){
       <td class="num">${hrCell(r.season)}</td><td class="num">${hrCell(r.h2h)}</td>
       <td class="num">${dvpCell(r.dvp,r.pos_group)}</td>
       <td class="num">${r.avg10??"–"}</td></tr>`}).join("");
+}
+
+// Lines-only boards: one card per player per event, every stat's line side by side.
+const AV=["#7aa2ff","#5fd3a3","#ffb86b","#ff8fa3","#c792ea","#6fd6e8","#e6d36b"];
+function initials(n){return n.split(/\s+/).filter(Boolean).map(w=>w[0]).slice(0,2).join("").toUpperCase()}
+function avColor(n){let h=0;for(const c of n)h=(h*31+c.charCodeAt(0))>>>0;return AV[h%AV.length]}
+function renderLines(rs){
+  if(!rs.length){$("#lines").innerHTML=`<div class="lempty">${S.rows.length?"No lines match these filters.":"No lines loaded yet. Press Refresh to pull them (costs PrizePicks credits)."}</div>`;return}
+  const groups=new Map();
+  for(const r of [...rs].sort((a,b)=>a.start.localeCompare(b.start)||a.player.localeCompare(b.player))){
+    const m=r.game.match(/^(.*?) vs (.*?)(\s*\(.*\))?$/),gk=m?[m[1],m[2]].sort().join(" vs ")+(m[3]||""):r.game;  // same match from either side
+    const g=groups.get(gk)||groups.set(gk,{game:r.game,start:r.start,players:new Map()}).get(gk);
+    if(r.start<g.start)g.start=r.start;
+    const p=g.players.get(r.player)||g.players.set(r.player,{r,stats:[]}).get(r.player);p.stats.push(r)}
+  $("#lines").innerHTML=[...groups.values()].sort((a,b)=>a.start.localeCompare(b.start)).map(g=>{const game=g.game;return `
+    <div class="lgrp"><div class="lgh"><b>${esc(game)}</b><span>${time(g.start)}</span><span class="n">${g.players.size} player${g.players.size>1?"s":""}</span></div>
+    <div class="lcards">${[...g.players.values()].map(({r,stats})=>{
+      const sub=(r.team&&r.team!==r.player&&!r.team.startsWith(r.player.split(" ").pop())?r.team:"")||(r.pos==="TT"?"Table tennis":r.pos)||"";
+      return `<div class="lcard ${new Date(r.start)<=Date.now()?"started":""}">
+        <div class="lhead"><div class="lav" style="background:${avColor(r.player)}">${esc(initials(r.player))}</div>
+          <div><div class="nm">${esc(r.player)}</div><div class="sub">${esc(sub)}</div></div></div>
+        <div class="lstats">${stats.map(x=>`<div class="lstat"><span class="v">${x.line}${mvCell(x)}</span><span class="k">${esc(x.stat)}</span></div>`).join("")}</div>
+      </div>`}).join("")}</div></div>`}).join("");
 }
 
 function newsSec(r){const n=S.news[S.sport+":"+r.espn_id]||[];if(!n.length)return"";
@@ -460,6 +505,7 @@ async function load(){
   $("#oddsAge").textContent=ago(b.meta.fetched_at);$("#oddsCr").textContent=b.meta.credits_remaining??"?";
   $("#ppAge").textContent=ago(b.pp_meta.fetched_at);$("#ppCr").textContent=b.pp_meta.credits_remaining??"?";
   const LO=!!cfg().lines_only;$("#refOdds").parentElement.style.display=LO?"none":"";
+  for(const id of ["#ppOnly","#leanOnly","#gapOnly","#hideOut","#watchOnly"])$(id).closest("label").style.display=LO?"none":"";
   const viaPL=b.pp_meta.source==="PropLine";
   $("#refPP").textContent=viaPL?"Refresh · free":LO?`Refresh · ~${b.pp_meta.cost||1} cr`:"Refresh · ~4 cr";
   $("#refPP").title=viaPL?`Via PropLine (free, ${b.pp_meta.requests_remaining??"?"} of 1,000 requests left today)`:"About 1 PrizePicks API credit per 100 lines";
