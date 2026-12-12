@@ -50,7 +50,7 @@ async def phone_access(request: Request, call_next):
         if role:
             resp = RedirectResponse("/", status_code=303)
             resp.set_cookie("pb_key", given, max_age=365 * 86400, httponly=True, samesite="strict",
-                            secure=request.url.scheme == "https" or "tailscale-funnel-request" in request.headers)
+                            secure=request.url.scheme == "https" or any(h in request.headers for h in access.PROXY_HEADERS))
             return resp
         return HTMLResponse("Wrong or missing key.", status_code=401)
     role, name = access.role_for(request.cookies.get("pb_key", ""))
