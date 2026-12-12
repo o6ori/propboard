@@ -161,6 +161,60 @@ svg text{fill:var(--muted);font-size:10px}
 .gapb{display:inline-block;margin-left:4px;padding:0 4px;border-radius:4px;font-size:10px;font-weight:700}
 .gapb.up{background:rgba(47,191,113,.15);color:var(--good)}.gapb.dn{background:rgba(255,107,107,.15);color:var(--bad)}
 .why li{margin:3px 0}.why ul{margin:4px 0 0 18px;padding:0}
+.fltBtn{display:none}
+/* ---------- phone: each pick is a card; filters fold behind a button ---------- */
+@media (max-width:700px){
+  body{font-size:14px}
+  .top{padding:8px 10px;gap:8px}
+  .brand{font-size:18px}
+  #views{margin-left:auto}#views button{padding:5px 9px}
+  #sports{order:5;width:100%;overflow-x:auto;flex-wrap:nowrap;scrollbar-width:none}
+  #sports::-webkit-scrollbar{display:none}#sports button{flex:0 0 auto;padding:6px 12px}
+  #setBtn{order:4}
+  .src{order:6;width:100%;display:flex;gap:6px}.srcbox{flex:1;min-width:0;gap:6px}
+  .srcbox .k{font-size:10px;overflow:hidden;text-overflow:ellipsis}
+  .filters{padding:0 10px 8px;gap:6px}
+  .chips{flex-wrap:nowrap;overflow-x:auto;width:100%;scrollbar-width:none;padding-bottom:2px}
+  .chips::-webkit-scrollbar{display:none}.chips>*{flex:0 0 auto}
+  #game{flex:0 1 120px;min-width:0}input[type=search]{flex:1;width:auto;min-width:0}
+  .fltBtn{display:inline-block}
+  .filters .tog,.filters .help{display:none}
+  .filters.open .tog{display:flex;width:calc(50% - 3px);font-size:13px}
+  .filters.open .help{display:block;width:100%}
+  .count{width:auto;margin-left:auto;font-size:12px}
+  main{padding:0}
+  .tablewrap{height:auto;overflow:visible;padding:0 0 140px}
+  thead{display:none}
+  table,tbody{display:block}
+  tbody tr{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;padding:10px 12px;border-bottom:1px solid var(--line)}
+  tbody tr:hover td,tbody tr.sel td,tbody tr:hover td:first-child,tbody tr.sel td:first-child{background:none}
+  tbody tr.sel{background:var(--panel2)}
+  tbody td{display:none;border:0;padding:0;white-space:normal}
+  tbody td:first-child{position:static;box-shadow:none;background:none}
+  tbody td.empty{display:block;width:100%;padding:30px 0}
+  tbody td:nth-child(1){display:block;order:1;flex:1 1 0;min-width:0}
+  .pl .nm{max-width:none;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.pl>div{min-width:0}.pl img{display:block;width:34px;height:34px}
+  tbody td:nth-child(5){display:flex;order:2;align-items:center;gap:6px}
+  tbody tr::after{content:"";order:3;width:100%;height:0}
+  tbody td:nth-child(3){display:block;order:4;font-weight:600}
+  tbody td:nth-child(4){display:block;order:5;text-align:left}
+  tbody td:nth-child(2){display:block;order:6;margin-left:auto;text-align:right;font-size:12px;color:var(--muted)}
+  tbody td:nth-child(2)>div:first-child{display:none}
+  tbody td:nth-child(6){display:block;order:7;width:100%;font-size:12px}
+  tbody td:nth-child(6):empty{display:none}
+  .ctx{max-width:none}
+  tbody td:nth-child(10),tbody td:nth-child(11),tbody td:nth-child(13),tbody td:nth-child(15),tbody td:nth-child(8){
+    display:flex;order:8;flex:1 1 0;flex-direction:column;align-items:center;gap:2px;font-size:12px}
+  tbody td:nth-child(8){order:9;flex:1.6 1 0}
+  tbody td:nth-child(10)::before{content:"L5"}tbody td:nth-child(11)::before{content:"L10"}
+  tbody td:nth-child(13)::before{content:"Season"}tbody td:nth-child(15)::before{content:"DvP"}
+  tbody td:nth-child(8)::before{content:"Book lean"}
+  tbody td:nth-child(n+7)::before{color:var(--muted);font-size:10px;text-transform:uppercase;letter-spacing:.3px}
+  .add{width:34px;height:34px;font-size:18px}
+  .slip{left:0;right:0;bottom:0;width:100%;border-radius:12px 12px 0 0;max-height:80vh}
+  .drawer{width:100vw}
+  .rt,.bk,.ev{display:block;overflow-x:auto}
+}
 </style>
 </head>
 <body>
@@ -181,6 +235,7 @@ svg text{fill:var(--muted);font-size:10px}
     <div class="chips" id="statChips"></div>
     <select id="game"><option value="">All games</option></select>
     <input type="search" id="q" placeholder="Search player or team">
+    <button class="btn fltBtn" id="fltBtn" onclick="this.parentElement.classList.toggle('open')">Filters</button>
     <label class="tog"><input type="checkbox" id="ppOnly" checked> PrizePicks lines only</label>
     <label class="tog"><input type="checkbox" id="hideOut" checked> Hide OUT</label>
     <label class="tog"><input type="checkbox" id="leanOnly"> Books lean ≥ 54.2%</label>
