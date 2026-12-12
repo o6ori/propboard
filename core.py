@@ -208,9 +208,10 @@ def clean_settings(body: dict) -> dict:
         for k in ("odds", "pp"):
             if k in c:
                 t[k] = bool(c[k])
-        if "times" in c:
-            t["times"] = sorted({x for x in c["times"] if isinstance(x, str) and re.fullmatch(r"[0-2]\d:[0-5]\d", x)
-                                 and int(x[:2]) < 24})[:6]
+        for tk in ("times", "pp_times"):  # pp_times: PrizePicks lines on their own (free) schedule; [] = same as times
+            if isinstance(c.get(tk), list):
+                t[tk] = sorted({x for x in c[tk] if isinstance(x, str) and re.fullmatch(r"[0-2]\d:[0-5]\d", x)
+                                and int(x[:2]) < 24})[:8]
         if "days" in c:
             t["days"] = sorted({int(d) for d in c["days"] if str(d).isdigit() and 0 <= int(d) <= 6})
     for k in ("reserve_parlay", "reserve_pp", "alert_min"):

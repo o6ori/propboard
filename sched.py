@@ -19,9 +19,15 @@ from model import parse_ts
 from sports import SPORTS
 
 
-async def run_scheduled(sport: str, st: dict, state: dict) -> None:
+def due_now(c: dict, t: str) -> tuple[bool, bool]:
+    """(odds, pp) due at slot t. PrizePicks follows its own pp_times when set, else the shared times."""
+    pp_times = c.get("pp_times") or c["times"]
+    return bool(c["odds"] and t in c["times"]), bool(c["pp"] and t in pp_times)
+
+
+async def run_scheduled(sport: str, st: dict, state: dict, odds: bool = True, pp: bool = True) -> None:
     c, label = st["sports"][sport], SPORTS[sport]["label"]
-    if c["odds"]:
+    if c["odds"] and odds:
         left = latest_credits("props_meta.json")
         if left is not None and left - 5 < st["reserve_parlay"]:
             sched_log(state, f"{label}: skipped odds, {left} ParlayAPI credits left (reserve {st['reserve_parlay']})")
@@ -31,7 +37,7 @@ async def run_scheduled(sport: str, st: dict, state: dict) -> None:
                 sched_log(state, f"{label}: odds refreshed, {m['credits_remaining']} ParlayAPI credits left")
             except HTTPException as e:
                 sched_log(state, f"{label}: odds not refreshed: {e.detail}")
-    if c["pp"]:
+    if c["pp"] and pp:
         left = latest_credits("pp_meta.json")
         cost = sport_pull_cost(sport, "pp_meta.json", 6)
         if cost and left is not None and left - cost < st["reserve_pp"]:
@@ -102,13 +108,16 @@ async def scheduler() -> None:
             for sport, c in st["sports"].items():
                 if not (c["odds"] or c["pp"]) or now.weekday() not in c["days"]:
                     continue
-                for t in c["times"]:
+                for t in sorted(set(c["times"]) | set(c.get("pp_times") or [])):
+                    do_odds, do_pp = due_now(c, t)
+                    if not (do_odds or do_pp):
+                        continue
                     slot = now.replace(hour=int(t[:2]), minute=int(t[3:]), second=0, microsecond=0)
                     key = f"{sport}|{now.date()}|{t}"
                     if slot <= now < slot + timedelta(minutes=30) and key not in ran:
                         ran[key] = time.time()
                         write_json(STATE_PATH, state)
-                        await run_scheduled(sport, st, state)
+                        await run_scheduled(sport, st, state, odds=do_odds, pp=do_pp)
             cutoff = time.time() - 8 * 86400
             # Keep `ran` pointing at the dict that gets saved, or the digest/backup/report marks are lost.
             state["ran"] = ran = {k: v for k, v in ran.items() if v > cutoff}
