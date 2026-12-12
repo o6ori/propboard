@@ -14,13 +14,14 @@ from fastapi.staticfiles import StaticFiles
 from alerts import credit_runway, env_get, env_set, health_report, telegram_send, watch_alerts
 from board import build_board
 import access
+import lines
 from core import ROOT, SETTINGS_PATH, STATE_PATH, UA, UI_PATH, clean_settings, fresh, get_settings, latest_credits, now_iso, read_json, sdir, sport_cfg, write_json
 from feeds import _season_status, ensure_season, fetch_pp, fetch_props, get_logs, get_payouts, load_boxes, merge_box_stats
 from grading import grade, replay, results, timing
 from sched import scheduler
 from slips import BANK_PATH, best_slip, settle_bankroll, slip_corr, slip_live
 from sources import player_news
-from sports import SPORTS
+from sports import LINES_SPORTS, SPORTS
 
 
 # ---------------------------------------------------------------- API
@@ -74,12 +75,14 @@ async def whoami(request: Request):
 
 @app.get("/api/config")
 async def config():
-    return {k: {"label": c["label"], "stats": c["stats"], "log_cols": c["log_cols"],
-                "dvp_positions": c["dvp_positions"], "has_minutes": c["has_minutes"]} for k, c in SPORTS.items()}
+    return {**{k: {"label": c["label"], "stats": c["stats"], "log_cols": c["log_cols"],
+                "dvp_positions": c["dvp_positions"], "has_minutes": c["has_minutes"]} for k, c in SPORTS.items()}, **lines.config()}
 
 
 @app.get("/api/{sport}/board")
 async def board(sport: str):
+    if sport in LINES_SPORTS:
+        return lines.board(sport)
     return await build_board(sport)
 
 
@@ -102,6 +105,8 @@ async def refresh(sport: str):
 
 @app.post("/api/{sport}/refresh_pp")
 async def refresh_pp(sport: str):
+    if sport in LINES_SPORTS:
+        return {"ok": True, **await lines.fetch(sport)}
     m = await fetch_pp(sport)
     asyncio.create_task(_after_refresh(sport))
     return {"ok": True, **m}

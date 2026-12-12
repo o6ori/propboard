@@ -459,8 +459,9 @@ async function load(){
   $("#note").innerHTML=b.note?`<div class="note">${esc(b.note)}</div>`:"";
   $("#oddsAge").textContent=ago(b.meta.fetched_at);$("#oddsCr").textContent=b.meta.credits_remaining??"?";
   $("#ppAge").textContent=ago(b.pp_meta.fetched_at);$("#ppCr").textContent=b.pp_meta.credits_remaining??"?";
+  const LO=!!cfg().lines_only;$("#refOdds").parentElement.style.display=LO?"none":"";
   const viaPL=b.pp_meta.source==="PropLine";
-  $("#refPP").textContent=viaPL?"Refresh · free":"Refresh · ~4 cr";
+  $("#refPP").textContent=viaPL?"Refresh · free":LO?`Refresh · ~${b.pp_meta.cost||1} cr`:"Refresh · ~4 cr";
   $("#refPP").title=viaPL?`Via PropLine (free, ${b.pp_meta.requests_remaining??"?"} of 1,000 requests left today)`:"About 1 PrizePicks API credit per 100 lines";
   const games=[...new Map(S.rows.map(r=>[r.game,r.start])).entries()].sort((a,b)=>a[1].localeCompare(b[1]));
   $("#game").innerHTML=`<option value="">All games (${games.length})</option>`+games.map(([g,t])=>`<option value="${esc(g)}">${esc(g)} · ${time(t)}</option>`).join("");
@@ -620,7 +621,7 @@ $("#bank").onclick=async e=>{const t=e.target;let body=null,id=t.dataset.del||t.
 // ---------------------------------------------------------------- results
 function pctCell(a,be=54.2){if(!a||!a.n)return'<span class="dim">–</span>';const c=a.pct>=be?"pos":"neg";return `<span class="${c}">${a.pct}%</span> <span class="off">${a.wins}/${a.n}</span>`}
 function barCell(a){if(!a||!a.n)return"";return `<div class="bar" title="Hit ${a.pct}% vs predicted ${a.pred}%"><i style="width:${a.pct}%;background:${a.pct>=54.2?"var(--good)":"var(--bad)"}"></i><b style="left:${a.pred}%"></b></div>`}
-async function loadResults(){
+async function loadResults(){if(cfg().lines_only){$("#results").innerHTML=`<div class="empty">${esc(cfg().label)} is lines only: there are no free player stats to grade picks against, so there are no results.</div>`;return}
   const el=$("#results");el.innerHTML='<div class="empty">Grading finished games…</div>';
   const R=await (await fetch(`/api/${S.sport}/results?days=${S.resDays}&pp_only=${S.resPP}`)).json();
   const ctl=`<div style="display:flex;gap:10px;align-items:center;margin-bottom:12px;flex-wrap:wrap"><b>${esc(cfg().label)} results</b>

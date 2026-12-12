@@ -371,4 +371,11 @@ EPL.update(pl_sport="soccer_epl", pl_markets={
     "player_shots": "SHOT", "player_shots_on_target": "SOT", "player_assists": "A", "player_fouls": "FC",
     "player_fouls_drawn": "FS"})
 
+# Lines-only sports (lines.py): PrizePicks lines from the paid API, no free player stats, so no model.
+LINES_SPORTS = {
+    "golf": {"label": "Golf", "leagues": ["PGA", "EUROGOLF"],
+             "stats": ["Strokes", "Birdies Or Better", "Bogeys or Worse", "Pars", "Greens In Regulation"]},
+    "cricket": {"label": "Cricket", "leagues": ["CRICKET"], "stats": ["1st Inning Runs", "Fours", "Sixes"]},
+    "tt": {"label": "Table Tennis", "leagues": ["TT"], "stats": ["Total Points", "Total Points Won"]},
+}
 SPORTS = {"nba": NBA, "nfl": NFL, "nhl": NHL, "cbb": CBB, "mlb": MLB, "epl": EPL, "cfb": CFB, "nba1q": NBA1Q}

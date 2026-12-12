@@ -14,7 +14,7 @@ from pathlib import Path
 
 from fastapi import HTTPException
 
-from sports import SPORTS
+from sports import LINES_SPORTS, SPORTS
 
 
 ROOT = Path(__file__).parent
@@ -243,7 +243,7 @@ def clean_settings(body: dict) -> dict:
 
 def latest_credits(name: str) -> int | None:
     # PropLine pulls (free) carry no PrizePicks credit count, so only look at pulls that do.
-    metas = [m for m in (read_json(sdir(s) / name, {}) or {} for s in SPORTS) if m.get("credits_remaining") is not None]
+    metas = [m for m in (read_json(sdir(s) / name, {}) or {} for s in [*SPORTS, *LINES_SPORTS]) if m.get("credits_remaining") is not None]
     if not metas:
         return None
     m = max(metas, key=lambda m: m.get("fetched_ts") or 0)
