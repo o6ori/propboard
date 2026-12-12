@@ -166,17 +166,17 @@ svg text{fill:var(--muted);font-size:10px}
 .lgrp{margin:18px 0 4px}
 .lgh{display:flex;align-items:baseline;gap:10px;padding:0 2px 8px;border-bottom:1px solid var(--line)}
 .lgh b{font-size:15px}.lgh span{color:var(--muted);font-size:12px}.lgh .n{margin-left:auto}
-.lcards{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:10px;padding-top:12px}
-.lcard{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px 14px;display:flex;flex-direction:column;gap:10px}
-.lcard.started{opacity:.55}
-.lhead{display:flex;align-items:center;gap:10px;min-width:0}
-.lav{flex:0 0 36px;height:36px;border-radius:50%;display:grid;place-items:center;font-weight:700;font-size:13px;color:#0b0d12}
-.lhead .nm{font-weight:600;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.lhead .sub{color:var(--muted);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.lhead>div{min-width:0}
-.lstats{display:flex;flex-wrap:wrap;gap:8px}
-.lstat{flex:1 1 0;min-width:76px;display:flex;flex-direction:column;align-items:center;gap:2px;background:var(--panel2);border-radius:9px;padding:8px 6px}
-.lstat .v{font-size:20px;font-weight:700;line-height:1.1}.lstat .k{font-size:10px;color:var(--muted);text-transform:uppercase;letter-spacing:.4px;text-align:center}
+.lb{width:100%;border-collapse:collapse;margin-top:6px;font-variant-numeric:tabular-nums}
+.lb th{font-size:10px;text-transform:uppercase;letter-spacing:.5px;color:var(--muted);font-weight:600;padding:8px 10px;text-align:center;border-bottom:1px solid var(--line);white-space:nowrap}
+.lb th:nth-child(-n+2){text-align:left}
+.lb td{padding:9px 10px;text-align:center;border:0}
+.lb tbody tr:nth-child(odd) td{background:rgba(255,255,255,.025)}
+.lb tbody tr:hover td{background:var(--panel)}
+.lb td.rk{width:28px;color:var(--muted);text-align:left;font-size:12px}
+.lb td.pn{text-align:left;white-space:nowrap}.lb td.pn b{font-weight:600}.lb td.pn span{color:var(--muted);font-size:12px;margin-left:8px}
+.lb td.v{font-size:15px;font-weight:700}.lb td.na{color:var(--muted);opacity:.5}
+.lb tr.started td{opacity:.5}
+.lbw{overflow-x:auto}
 .lempty{color:var(--muted);text-align:center;padding:50px 0}
 .fltBtn{display:none}
 /* ---------- phone: each pick is a card; filters fold behind a button ---------- */
@@ -233,7 +233,12 @@ svg text{fill:var(--muted);font-size:10px}
   .drawer{width:100vw}
   .rt,.bk,.ev{display:block;overflow-x:auto}
   #lines{padding:0 10px 140px}.lgh{flex-wrap:wrap;row-gap:2px}.lgh b{width:100%}.lgh .n{margin-left:auto}
-  .lcards{grid-template-columns:1fr}
+  /* the board's card rules above target every table: put the leaderboard back to a plain table */
+  table.lb{display:table}.lb thead{display:table-header-group}.lb tbody{display:table-row-group}
+  .lb tbody tr{display:table-row;padding:0;border:0}.lb tbody tr::after{content:none}
+  .lb tbody td{display:table-cell!important;order:0;flex:none;width:auto;font-size:inherit;margin:0}
+  .lb tbody td::before{content:none!important}
+  .lb td,.lb th{padding:8px 6px}.lb td.v{font-size:15px}.lb td.pn{white-space:normal}.lb td.pn span{display:block;margin:0}
 }
 </style>
 </head>
@@ -395,27 +400,26 @@ function render(){
       <td class="num">${r.avg10??"–"}</td></tr>`}).join("");
 }
 
-// Lines-only boards: one card per player per event, every stat's line side by side.
-const AV=["#7aa2ff","#5fd3a3","#ffb86b","#ff8fa3","#c792ea","#6fd6e8","#e6d36b"];
-function initials(n){return n.split(/\s+/).filter(Boolean).map(w=>w[0]).slice(0,2).join("").toUpperCase()}
-function avColor(n){let h=0;for(const c of n)h=(h*31+c.charCodeAt(0))>>>0;return AV[h%AV.length]}
+// Lines-only boards: a leaderboard table per event, one column per stat that has lines.
 function renderLines(rs){
   if(!rs.length){$("#lines").innerHTML=`<div class="lempty">${S.rows.length?"No lines match these filters.":"No lines loaded yet. Press Refresh to pull them (costs PrizePicks credits)."}</div>`;return}
   const groups=new Map();
-  for(const r of [...rs].sort((a,b)=>a.start.localeCompare(b.start)||a.player.localeCompare(b.player))){
+  for(const r of rs){
     const m=r.game.match(/^(.*?) vs (.*?)(\s*\(.*\))?$/),gk=m?[m[1],m[2]].sort().join(" vs ")+(m[3]||""):r.game;  // same match from either side
-    const g=groups.get(gk)||groups.set(gk,{game:r.game,start:r.start,players:new Map()}).get(gk);
+    const g=groups.get(gk)||groups.set(gk,{game:r.game,start:r.start,players:new Map(),stats:new Map()}).get(gk);
     if(r.start<g.start)g.start=r.start;
-    const p=g.players.get(r.player)||g.players.set(r.player,{r,stats:[]}).get(r.player);p.stats.push(r)}
-  $("#lines").innerHTML=[...groups.values()].sort((a,b)=>a.start.localeCompare(b.start)).map(g=>{const game=g.game;return `
-    <div class="lgrp"><div class="lgh"><b>${esc(game)}</b><span>${time(g.start)}</span><span class="n">${g.players.size} player${g.players.size>1?"s":""}</span></div>
-    <div class="lcards">${[...g.players.values()].map(({r,stats})=>{
-      const sub=(r.team&&r.team!==r.player&&!r.team.startsWith(r.player.split(" ").pop())?r.team:"")||(r.pos==="TT"?"Table tennis":r.pos)||"";
-      return `<div class="lcard ${new Date(r.start)<=Date.now()?"started":""}">
-        <div class="lhead"><div class="lav" style="background:${avColor(r.player)}">${esc(initials(r.player))}</div>
-          <div><div class="nm">${esc(r.player)}</div><div class="sub">${esc(sub)}</div></div></div>
-        <div class="lstats">${stats.map(x=>`<div class="lstat"><span class="v">${x.line}${mvCell(x)}</span><span class="k">${esc(x.stat)}</span></div>`).join("")}</div>
-      </div>`}).join("")}</div></div>`}).join("");
+    g.stats.set(r.stat,(g.stats.get(r.stat)||0)+1);
+    const p=g.players.get(r.player)||g.players.set(r.player,{r,by:{}}).get(r.player);p.by[r.stat]=r}
+  $("#lines").innerHTML=[...groups.values()].sort((a,b)=>a.start.localeCompare(b.start)).map(g=>{
+    const cols=[...g.stats.entries()].sort((a,b)=>b[1]-a[1]).map(e=>e[0]),k=cols[0],asc=/stroke/i.test(k);
+    const ps=[...g.players.values()].sort((a,b)=>{const x=a.by[k]?.line,y=b.by[k]?.line;
+      if(x==null&&y==null)return a.r.player.localeCompare(b.r.player);if(x==null)return 1;if(y==null)return -1;return asc?x-y:y-x});
+    return `<div class="lgrp"><div class="lgh"><b>${esc(g.game)}</b><span>${time(g.start)}</span><span class="n">${ps.length} player${ps.length>1?"s":""}</span></div>
+    <div class="lbw"><table class="lb"><thead><tr><th>#</th><th>Player</th>${cols.map(c=>`<th>${esc(c)}</th>`).join("")}</tr></thead><tbody>
+    ${ps.map(({r,by},i)=>{const sub=/ vs /.test(g.game)&&r.team&&r.team!==r.player&&g.game.includes(r.team)?r.team:"";  // cricket: which side
+      return `<tr class="${new Date(r.start)<=Date.now()?"started":""}"><td class="rk">${i+1}</td><td class="pn"><b>${esc(r.player)}</b>${sub?`<span>${esc(sub)}</span>`:""}</td>
+      ${cols.map(c=>by[c]?`<td class="v">${by[c].line}${mvCell(by[c])}</td>`:'<td class="na">–</td>').join("")}</tr>`}).join("")}
+    </tbody></table></div></div>`}).join("");
 }
 
 function newsSec(r){const n=S.news[S.sport+":"+r.espn_id]||[];if(!n.length)return"";
